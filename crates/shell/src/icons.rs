@@ -27,7 +27,7 @@ fn today() -> u32 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| (d.as_secs() / 86_400) as u32)
 }
 pub fn open_kept(path: &std::path::Path) {
-    *kept() = Icons::open(path).ok();
+    *kept() = Icons::open(path, today()).ok();
 }
 /// At once, if it was fetched before.
 pub fn recall(key: &str) -> Option<Pixels> {
@@ -40,19 +40,25 @@ fn fetch(key: &str, idle: bool) -> Option<Pixels> {
     // Not for longer than that: whoever waits for the file would have to wait for an idle moment too.
     let p = if idle { util::in_background(ask) } else { ask() }?;
     // Documents have the icon of their kind; there may be any number of them.
-    let document = key.contains(":\\") && ![".exe", ".lnk"].iter().any(|e| key.to_lowercase().ends_with(e));
-    if let Some(i) = kept().as_mut().filter(|_| !document) {
+    let is = |e: &str| key.to_lowercase().ends_with(e);
+    let document = (key.contains(":\\") || key.starts_with("\\\\")) && !is(".exe") && !is(".lnk");
+    // Without an icon in the program this is the blank one of Windows. Its window may have a better one later.
+    let blank = is(".exe") && !apps::has_icon(key);
+    if let Some(i) = kept().as_mut().filter(|_| !document && !blank) {
         let _ = i.put(key, px as u32, &Kept { w: p.w, h: p.h, bgra: p.bgra.clone(), day: today() });
     }
     Some(p)
 }
 /// Fetch the icons of all apps before anybody asks, one by one and only while the computer has nothing better to do.
 /// `changed` are those of programs that are not what they were; `tell` hears about icons that are new.
-pub fn ahead(keys: Vec<String>, changed: Vec<String>, tell: impl Fn(String, Pixels) + Send + 'static) {
+pub fn ahead(mut keys: Vec<String>, changed: Vec<String>, tell: impl Fn(String, Pixels) + Send + 'static) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     static CHANGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let news = || CHANGED.lock().unwrap_or_else(|e| e.into_inner());
     news().extend(changed);
+    // Programs that are not in the list of apps have one too.
+    let old = kept().as_ref().map(|i| i.older(today().saturating_sub(FRESH - 1))).unwrap_or_default();
+    keys.extend(old);
     if BUSY.swap(true, Relaxed) {
         return;
     }

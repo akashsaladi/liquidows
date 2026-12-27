@@ -16,7 +16,7 @@ pub use model::{Act, Foot, Model, Song, Tile};
 use live::Do;
 use model::{tile_at, HIGH, ROOM, UNIT, WIDE};
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -46,14 +46,14 @@ const SPILL: f32 = 40.0;
 /// The timer after which clicks beside the panel go to what is there.
 const SETTLED: usize = 2;
 
-/// The part of a screen it may use: its right edge, top and bottom in pixels, and pixels to a point.
+/// The part of a screen it may use, which is all that the bar leaves, and in which corner of that it opens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
-    pub right: i32,
-    pub top: i32,
-    pub bottom: i32,
-    /// In the lower corner, because the bar is at the bottom.
+    /// Left, top, right, bottom in pixels.
+    pub free: [i32; 4],
+    pub left: bool,
     pub low: bool,
+    /// Pixels to a point.
     pub scale: f32,
     /// The block of the bar it runs out of and back into: left, top, right, bottom.
     pub from: Option<[i32; 4]>,
@@ -61,14 +61,15 @@ pub struct Place {
 impl Place {
     /// Pixels to a unit. Smaller on a screen it would not fit.
     fn unit(&self) -> f32 {
-        (self.scale * UNIT).min((self.bottom - self.top) as f32 / HIGH)
+        (self.scale * UNIT).min((self.free[3] - self.free[1]) as f32 / HIGH)
     }
     /// The panel with the room around it: left, top, right, bottom. The room for the shadow may reach over the edge.
     fn panel(&self) -> [i32; 4] {
         let s = self.unit();
         let gap = (AWAY * self.scale - ROOM * s) as i32;
-        let y = if self.low { self.bottom - (HIGH * s) as i32 - gap } else { self.top + gap };
-        let x = self.right - (WIDE * s) as i32 - gap;
+        let [l, t, r, b] = self.free;
+        let y = if self.low { b - (HIGH * s) as i32 - gap } else { t + gap };
+        let x = if self.left { l + gap } else { r - (WIDE * s) as i32 - gap };
         [x, y, x + (WIDE * s) as i32, y + (HIGH * s) as i32]
     }
     /// All it draws on: the panel, the block and what lies between them.
@@ -84,7 +85,8 @@ impl Place {
         let Some(f) = self.from else {
             // Out of the corner it is in.
             let d = Source::default();
-            return self.low.then_some(Source { y: HIGH - d.y, ..d });
+            let (x, y) = (if self.left { WIDE - d.x } else { d.x }, if self.low { HIGH - d.y } else { d.y });
+            return (self.low || self.left).then_some(Source { x, y, ..d });
         };
         let mid = |a: i32, b: i32, o: i32| ((a + b) as f32 / 2.0 - o as f32) / s;
         Some(Source { x: mid(f[0], f[2], p[0]), y: mid(f[1], f[3], p[1]), hw: (f[2] - f[0]) as f32 / 2.0 / s, hh: (f[3] - f[1]) as f32 / 2.0 / s })
@@ -98,8 +100,20 @@ impl Place {
 pub type Post = Arc<dyn Fn(Act) + Send + Sync>;
 
 static MODEL: LazyLock<Mutex<Model>> = LazyLock::new(Default::default);
-/// The window, if there is one, and where it is.
-static HOST: Mutex<Option<(isize, Place)>> = Mutex::new(None);
+/// The window, if there is one or will be in a moment.
+#[derive(Clone, Copy)]
+struct Host {
+    /// Which of all that ever were.
+    turn: u32,
+    /// Nothing while its thread is still on the way.
+    window: isize,
+    at: Place,
+    /// To be shown as soon as it is there.
+    open: bool,
+}
+static HOST: Mutex<Option<Host>> = Mutex::new(None);
+/// The window that had the keyboard before.
+static BEFORE: AtomicIsize = AtomicIsize::new(0);
 /// Where the drops come from this time.
 static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
 /// It has made room for one of the pages behind it.
@@ -121,7 +135,23 @@ pub fn yielded() -> bool {
     lock(&YIELDED).is_some_and(|t| t.elapsed() < Duration::from_millis(500))
 }
 fn post(h: isize, m: u32) -> bool {
-    unsafe { PostMessageW(Some(HWND(h as _)), m, WPARAM(0), LPARAM(0)).is_ok() }
+    h != 0 && unsafe { PostMessageW(Some(HWND(h as _)), m, WPARAM(0), LPARAM(0)).is_ok() }
+}
+/// The window that is there, whether it can be seen or not.
+fn window() -> Option<isize> {
+    lock(&HOST).map(|h| h.window).filter(|h| *h != 0)
+}
+/// Whether somebody looks at it, or will before long: then it has to know what is new.
+pub fn alive() -> bool {
+    lock(&HOST).is_some()
+}
+/// Who should have the keyboard when `front` gives it back: the window from before, if that is ours.
+pub fn beyond(front: isize) -> isize {
+    if window() == Some(front) {
+        BEFORE.load(SeqCst)
+    } else {
+        front
+    }
 }
 
 pub fn shown() -> bool {
@@ -138,52 +168,70 @@ pub fn set(f: impl FnOnce(&mut Model)) {
         _ => {}
     }
     drop(m);
-    if let Some((h, _)) = *lock(&HOST) {
+    if let Some(h) = window() {
         post(h, REDRAW);
     }
 }
 pub fn close() {
-    if let Some((h, _)) = *lock(&HOST) {
-        post(h, CLOSE);
+    if let Some(h) = &mut *lock(&HOST) {
+        h.open = false;
+        post(h.window, CLOSE);
     }
 }
-/// Open it there, or close it.
-pub fn toggle(at: Place, to: Post) {
+/// The screens are not what they were: whatever was made for them is of no use.
+pub fn forget() {
+    if let Some(h) = lock(&HOST).take() {
+        SHOWN.store(false, SeqCst);
+        post(h.window, WM_CLOSE);
+    }
+}
+/// Open it there, or close it. `before` is the window that gets the keyboard back.
+pub fn toggle(at: Place, before: isize, to: Post) {
     // The click that is to close it has already taken the focus away, and that closed it.
     if !shown() && lock(&CLOSED).is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
         return;
     }
-    let host = *lock(&HOST);
-    if let Some((h, place)) = host {
-        if !shown() {
-            *lock(&SOURCE) = at.source();
-        }
-        if (shown() || place.does_for(&at)) && post(h, TOGGLE) {
+    let mut host = lock(&HOST);
+    if !shown() {
+        *lock(&SOURCE) = at.source();
+        BEFORE.store(before, SeqCst);
+    }
+    if let Some(h) = &mut *host {
+        if h.window == 0 && h.at.does_for(&at) {
+            // It is being made. Then it only has to know.
+            h.open ^= true;
             return;
         }
-        post(h, WM_CLOSE);
+        if (shown() || h.at.does_for(&at)) && post(h.window, TOGGLE) {
+            return;
+        }
+        post(h.window, WM_CLOSE);
     }
-    *lock(&SOURCE) = at.source();
-    start(at, to, true);
+    start(&mut host, at, to, true);
 }
 /// It may be opened there in a moment: have everything ready that takes time. Forgotten again if nobody does.
 pub fn warm(at: Place, to: Post) {
     if shown() {
         return;
     }
-    let host = *lock(&HOST);
-    if let Some((h, place)) = host {
-        if place.does_for(&at) && post(h, WARM) {
+    let mut host = lock(&HOST);
+    if let Some(h) = &*host {
+        if h.at.does_for(&at) && (h.window == 0 || post(h.window, WARM)) {
             return;
         }
-        post(h, WM_CLOSE);
+        post(h.window, WM_CLOSE);
     }
-    start(at, to, false);
+    start(&mut host, at, to, false);
 }
-fn start(at: Place, to: Post, open: bool) {
+/// Takes the place of whatever was there.
+fn start(host: &mut Option<Host>, at: Place, to: Post, open: bool) {
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    let turn = TURN.fetch_add(1, SeqCst) + 1;
+    *host = Some(Host { turn, window: 0, at, open });
     liquidows_platform::util::thread("control", move || {
-        if let Err(e) = run(at, to, open) {
+        if let Err(e) = run(turn, at, to) {
             eprintln!("control centre: {e}");
+            lock(&HOST).take_if(|h| h.turn == turn);
         }
     });
 }
@@ -210,13 +258,16 @@ fn tell(a: Act) {
 
 fn show(h: HWND) {
     if !SHOWN.swap(true, SeqCst) {
+        let mut m = shared();
+        (m.pressed, m.finger) = (None, None);
+        drop(m);
         unsafe {
             let _ = KillTimer(Some(h), 1);
             let _ = SetWindowRgn(h, None, false);
             SetTimer(Some(h), SETTLED, 900, None);
             // There is nothing in it yet. Showing a window takes Windows a while, and must not eat up the beginning of the movement.
             let _ = ShowWindow(h, SW_SHOW);
-            let _ = SetForegroundWindow(h);
+            liquidows_platform::util::foreground(h);
         }
         draw(Do::Open);
     }
@@ -237,6 +288,16 @@ fn hide(h: HWND, home: bool) {
         draw(Do::Close(home));
     }
 }
+/// Nothing takes its place, so the keyboard goes back at once and does not wait for the glass to be gone.
+fn leave(h: HWND) {
+    hide(h, true);
+    unsafe {
+        let before = HWND(BEFORE.load(SeqCst) as _);
+        if GetForegroundWindow() == h && IsWindow(Some(before)).as_bool() && IsWindowVisible(before).as_bool() {
+            let _ = SetForegroundWindow(before);
+        }
+    }
+}
 fn slide(t: Tile, to: f32) {
     let mut m = shared();
     if t == Tile::Volume {
@@ -250,7 +311,7 @@ fn slide(t: Tile, to: f32) {
 fn act(h: HWND, a: Act) {
     match a {
         Act::Nothing | Act::Slide(..) => {}
-        Act::Outside => hide(h, true),
+        Act::Outside => leave(h),
         Act::WifiPower | Act::Prev | Act::Play | Act::Next | Act::Mute | Act::Tile(Tile::Bluetooth | Tile::Dark | Tile::Focus | Tile::Microphone | Tile::Saver | Tile::Quiet) => tell(a),
         // Everything else opens something.
         Act::SoundDevice | Act::Devices | Act::Icon(_) | Act::IconMenu(_) | Act::Foot(_) | Act::Tile(_) => {
@@ -267,9 +328,9 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     };
     unsafe {
         match msg {
-            TOGGLE if shown() => hide(h, true),
+            TOGGLE if shown() => leave(h),
             TOGGLE => show(h),
-            CLOSE => hide(h, true),
+            CLOSE => leave(h),
             REDRAW => draw(Do::Lay),
             WARM if !shown() => {
                 SetTimer(Some(h), 1, LINGER, None);
@@ -294,7 +355,13 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
             }
             WM_ACTIVATE if wp.0 as u32 & 0xffff == WA_INACTIVE => hide(h, true),
-            WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => hide(h, true),
+            WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => leave(h),
+            // On its way out it is only a picture.
+            WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_RBUTTONUP if !shown() => {}
+            WM_LBUTTONUP if !shown() => {
+                HELD.set(None);
+                let _ = ReleaseCapture();
+            }
             WM_LBUTTONDOWN => {
                 let (x, y) = point();
                 SetCapture(h);
@@ -345,9 +412,8 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_CLOSE => drop(DestroyWindow(h)),
             WM_DESTROY => {
-                let mut host = lock(&HOST);
-                if host.is_some_and(|o| o.0 == h.0 as isize) {
-                    *host = None;
+                let mine = lock(&HOST).take_if(|o| o.window == h.0 as isize);
+                if mine.is_some() {
                     SHOWN.store(false, SeqCst);
                 }
                 PostQuitMessage(0);
@@ -358,7 +424,7 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     LRESULT(0)
 }
 
-fn run(at: Place, to: Post, open: bool) -> Result<()> {
+fn run(turn: u32, at: Place, to: Post) -> Result<()> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = w!("LiquidowsControl");
@@ -386,12 +452,23 @@ fn run(at: Place, to: Post, open: bool) -> Result<()> {
         )?;
         // Otherwise the glass would see itself.
         let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
-        *lock(&HOST) = Some((h.0 as isize, at));
+        let open = match &mut *lock(&HOST) {
+            Some(host) if host.turn == turn => {
+                host.window = h.0 as isize;
+                Some(host.open)
+            }
+            _ => None,
+        };
+        let Some(open) = open else {
+            // Another one has taken its place before it was there.
+            let _ = DestroyWindow(h);
+            return Ok(());
+        };
         let (tx, rx) = channel();
         DRAW.set(Some(tx));
         let me = h.0 as isize;
         let drawing = std::thread::spawn(move || {
-            let r = live::run(HWND(me as _), scale, panel, at.low, rx);
+            let r = live::run(HWND(me as _), scale, panel, (at.left, at.low), rx);
             if let Err(e) = &r {
                 eprintln!("control centre: {e}");
                 post(me, WM_CLOSE);
@@ -411,7 +488,12 @@ fn run(at: Place, to: Post, open: bool) -> Result<()> {
         DRAW.set(None);
         let _ = drawing.join();
         POST.set(None);
-        shared().song = None;
+        // Unless the next one is showing it already.
+        let host = lock(&HOST);
+        if host.is_none() {
+            shared().song = None;
+        }
+        drop(host);
         // What was given back is still held by the heaps of this process; let them pass it on to Windows.
         let all = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: 1, Flags: 0 };
         let _ = HeapSetInformation(None, HeapOptimizeResources, Some(&all as *const _ as _), size_of_val(&all));
@@ -424,7 +506,7 @@ mod tests {
     use super::*;
     #[test]
     fn the_window_holds_the_panel_and_the_block() {
-        let at = |from| Place { right: 1920, top: 60, bottom: 1080, low: false, scale: 1.25, from };
+        let at = |from| Place { free: [0, 60, 1920, 1080], left: false, low: false, scale: 1.25, from };
         let alone = at(None);
         assert_eq!(alone.window(), alone.panel());
         assert_eq!(alone.source(), None);
@@ -445,8 +527,9 @@ mod tests {
     #[test]
     fn it_opens_in_the_corner_next_to_the_bar() {
         for scale in [1.0, 1.25, 2.0] {
-            let at = |low| Place { right: 3840, top: if low { 0 } else { 120 }, bottom: if low { 2040 } else { 2160 }, low, scale, from: None };
+            let at = |low| Place { free: if low { [0, 0, 3840, 2040] } else { [0, 120, 3840, 2160] }, left: false, low, scale, from: None };
             let (up, down) = (at(false), at(true));
+            let beside = |left| Place { free: if left { [120, 0, 3840, 2160] } else { [0, 0, 3720, 2160] }, left, low: true, scale, from: None };
             let room = (ROOM * up.unit()) as i32;
             let away = (AWAY * scale) as i32;
             let near = |a: i32, b: i32| assert!((a - b).abs() <= 2, "{a} {b}");
@@ -454,6 +537,10 @@ mod tests {
             near(down.panel()[3] - room, 2040 - away);
             assert_eq!(up.panel()[0], down.panel()[0]);
             assert!(!up.does_for(&down));
+            near(beside(true).panel()[0] + room, 120 + away);
+            near(beside(false).panel()[2] - room, 3720 - away);
+            near(beside(true).panel()[3] - room, 2160 - away);
+            assert!(beside(true).source().unwrap().x < WIDE / 2.0);
             let s = down.source().unwrap();
             assert!(s.y > HIGH / 2.0 && s.y < HIGH, "without a block it comes out of the lower corner");
         }

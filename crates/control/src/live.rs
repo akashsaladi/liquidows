@@ -5,13 +5,14 @@ use crate::model::{Model, TILES};
 use crate::{shared, source, WENT};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
-use windows::core::{Interface, Result};
+use windows::core::{Interface, Result, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, PostMessageW};
 
@@ -34,12 +35,14 @@ struct Stage {
     ready: HANDLE,
     /// Seconds from one picture of the screen to the next.
     beat: f32,
-    /// The panel is at the bottom of the screen.
-    low: bool,
+    /// The corner of the panel that is in a corner of the screen: on the left, at the bottom.
+    corner: (bool, bool),
     comp: IDCompositionDevice,
     visual: IDCompositionVisual,
     _target: IDCompositionTarget,
     out: IDXGIOutput1,
+    /// The screen stands on its side.
+    turned: bool,
     area: RECT,
     on: RECT,
 }
@@ -50,8 +53,14 @@ impl Drop for Stage {
     }
 }
 
-/// How long the screen shows a picture.
-fn beat() -> f32 {
+/// How long this screen shows a picture.
+fn beat(out: &IDXGIOutput1) -> f32 {
+    let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+    let own = unsafe { out.GetDesc().is_ok_and(|d| EnumDisplaySettingsW(PCWSTR(d.DeviceName.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool()) };
+    // 0 and 1 stand for whatever the hardware does.
+    if own && mode.dmDisplayFrequency > 1 {
+        return 1.0 / mode.dmDisplayFrequency as f32;
+    }
     let mut t = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
     let ok = unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut t).is_ok() };
     // Read as copies, because the parts of this are packed.
@@ -61,7 +70,7 @@ fn beat() -> f32 {
 }
 
 impl Stage {
-    fn new(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool) -> Result<Stage> {
+    fn new(h: HWND, scale: f32, panel: (i32, i32, u32, u32), corner: (bool, bool)) -> Result<Stage> {
         unsafe {
             let mut on = RECT::default();
             GetWindowRect(h, &mut on)?;
@@ -91,7 +100,8 @@ impl Stage {
             visual.SetContent(&chain)?;
             target.SetRoot(&visual)?;
             comp.Commit()?;
-            Ok(Stage { g, chain, ready, beat: beat(), low, comp, visual, _target: target, out, area, on })
+            let turned = !matches!(out.GetDesc()?.Rotation, DXGI_MODE_ROTATION_IDENTITY | DXGI_MODE_ROTATION_UNSPECIFIED);
+            Ok(Stage { g, turned, chain, ready, beat: beat(&out), corner, comp, visual, _target: target, out, area, on })
         }
     }
 
@@ -106,8 +116,8 @@ impl Stage {
             };
             let (size, seen) = if open { (go(1.0, 1.0)?, go(0.0, 1.0)?) } else { (go(1.0, 1.0 - shrink)?, go(1.0, 0.0)?) };
             let s = self.comp.CreateScaleTransform()?;
-            s.SetCenterX2(self.g.size.0 as f32)?;
-            s.SetCenterY2((self.g.panel.1 + if self.low { self.g.panel.3 as i32 } else { 0 }) as f32)?;
+            s.SetCenterX2((self.g.panel.0 + if self.corner.0 { 0 } else { self.g.panel.2 as i32 }) as f32)?;
+            s.SetCenterY2((self.g.panel.1 + if self.corner.1 { self.g.panel.3 as i32 } else { 0 }) as f32)?;
             s.SetScaleX(&size)?;
             s.SetScaleY(&size)?;
             let e = self.comp.CreateEffectGroup()?;
@@ -131,7 +141,7 @@ impl Stage {
 pub static PACE: std::sync::Mutex<Vec<(f32, f32)>> = std::sync::Mutex::new(Vec::new());
 
 /// Runs until the other end of `rx` is gone. Returns how often the glass was drawn.
-pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool, rx: Receiver<Do>) -> Result<u32> {
+pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), corner: (bool, bool), rx: Receiver<Do>) -> Result<u32> {
     // Pictures that come late are seen, so neither saving power nor other work comes first here.
     unsafe {
         let p = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED, StateMask: 0 };
@@ -146,16 +156,16 @@ pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool, rx: Rece
             Ok(Do::Open) => {}
             Ok(Do::Warm) => {
                 if stage.is_none() {
-                    stage = Stage::new(h, scale, panel, low).ok();
+                    stage = Stage::new(h, scale, panel, corner).ok();
                 }
                 continue;
             }
             Ok(_) => continue,
         }
         // The graphics card may have gone away since the last time. Then everything on it is made again.
-        for _ in 0..2 {
+        for again in [true, false] {
             if stage.is_none() {
-                stage = Some(Stage::new(h, scale, panel, low)?);
+                stage = Some(Stage::new(h, scale, panel, corner)?);
             }
             match open(stage.as_ref().unwrap(), &rx, &mut drawn) {
                 Ok(true) => break,
@@ -163,6 +173,13 @@ pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool, rx: Rece
                 Err(e) => {
                     eprintln!("{e}");
                     stage = None;
+                    if !crate::shown() {
+                        break;
+                    }
+                    if !again {
+                        // Then the window goes too, and does not stay there unseen.
+                        return Err(e);
+                    }
                 }
             }
         }
@@ -261,6 +278,13 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
 
 /// Wait a moment for the screen to change. Says whether it did behind the panel.
 fn look(s: &Stage, dup: &mut Option<IDXGIOutputDuplication>, last: &mut u64, wait: u32) -> Result<bool> {
+    if s.turned {
+        // Such a screen would be handed over lying down. There is another way, slower, but the right way up.
+        std::thread::sleep(Duration::from_millis(if *last == 0 { 0 } else { 250 }));
+        s.g.fetch(s.on)?;
+        let sum = s.g.sum()?;
+        return Ok(std::mem::replace(last, sum) != sum);
+    }
     unsafe {
         let Some(d) = &*dup else {
             // Not possible for a moment while the screen is locked or changes its size.

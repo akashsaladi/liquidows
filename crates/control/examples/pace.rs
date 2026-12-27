@@ -7,7 +7,7 @@ use std::time::Duration;
 fn main() {
     unsafe { windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).unwrap() };
     let a: Vec<i32> = std::env::args().skip(1).map(|s| s.parse().unwrap()).collect();
-    let place = control::Place { right: 1920, top: a[4], bottom: a[5], low: a[1] > a[5] / 2, scale: 1.25, from: Some([a[0], a[1], a[2], a[3]]) };
+    let place = control::Place { free: [0, a[4], 1920, a[5]], left: false, low: a[1] > a[5] / 2, scale: 1.25, from: Some([a[0], a[1], a[2], a[3]]) };
     let say = |what: &str| {
         let mut v = std::mem::take(&mut *control::PACE.lock().unwrap());
         if v.len() < 2 {
@@ -30,7 +30,7 @@ fn main() {
         );
     };
     for _ in 0..a.get(6).copied().unwrap_or(5) {
-        control::toggle(place, Arc::new(|_| {}));
+        control::toggle(place, 0, Arc::new(|_| {}));
         std::thread::sleep(Duration::from_millis(1600));
         say("open ");
         control::close();

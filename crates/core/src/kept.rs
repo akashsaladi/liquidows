@@ -66,11 +66,16 @@ fn parse(b: &[u8; HEAD], at: u64) -> Option<Place> {
     (u(0) == MARK && p.name > 0 && (1..=SIDE).contains(&p.w) && (1..=SIDE).contains(&p.h)).then_some(p)
 }
 
+/// What nobody has fetched again for so many days belongs to programs that are gone.
+const FORGET: u32 = 60;
+
 impl Icons {
-    pub fn open(path: &Path) -> std::io::Result<Icons> {
+    pub fn open(path: &Path, today: u32) -> std::io::Result<Icons> {
         let mut i = Icons::read(path)?;
+        let all = i.places.len();
+        i.places.retain(|_, p| today.saturating_sub(p.day) < FORGET);
         let live: u64 = i.places.values().map(Place::long).sum();
-        if i.end > 1 << 20 && live < i.end / 2 {
+        if i.places.len() < all || i.end > 1 << 20 && live < i.end / 2 {
             let tmp = path.with_extension("tmp");
             let _ = std::fs::remove_file(&tmp);
             let mut new = Icons::read(&tmp)?;
@@ -120,6 +125,10 @@ impl Icons {
     pub fn day(&self, name: &str, px: u32) -> Option<u32> {
         self.places.get(name).filter(|p| p.px == px).map(|p| p.day)
     }
+    /// All that were fetched before that day.
+    pub fn older(&self, day: u32) -> Vec<String> {
+        self.places.iter().filter(|p| p.1.day < day).map(|p| p.0.clone()).collect()
+    }
     pub fn put(&mut self, name: &str, px: u32, k: &Kept) -> std::io::Result<()> {
         let p = Place { at: self.end, name: name.len(), px, w: k.w, h: k.h, day: k.day, sum: sum(&[name.as_bytes(), &k.bgra]) };
         if name.is_empty() || name.len() > 0xffff || px > 0xffff || !(1..=SIDE).contains(&k.w) || !(1..=SIDE).contains(&k.h) || p.bytes() != k.bgra.len() {
@@ -151,12 +160,12 @@ mod tests {
     #[test]
     fn what_was_kept_is_there_the_next_time() {
         let f = file("again");
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         i.put("Żółć.App!x", 60, &icon(1, 8)).unwrap();
         i.put(r"C:\b.exe", 60, &icon(2, 5)).unwrap();
         i.put("Żółć.App!x", 60, &icon(3, 9)).unwrap();
         drop(i);
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         assert_eq!(i.get("Żółć.App!x", 60), Some(icon(3, 9)), "the later one counts");
         assert_eq!(i.get(r"C:\b.exe", 60), Some(icon(2, 5)));
         assert_eq!((i.day(r"C:\b.exe", 60), i.day("c", 60)), (Some(20_002), None));
@@ -166,7 +175,7 @@ mod tests {
     #[test]
     fn a_damaged_file_loses_only_what_is_damaged() {
         let f = file("broken");
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         for n in 1..=3 {
             i.put(&n.to_string(), 60, &icon(n, 8)).unwrap();
         }
@@ -177,16 +186,16 @@ mod tests {
         b[one + 100] ^= 1;
         b.truncate(one * 3 - 7);
         std::fs::write(&f, &b).unwrap();
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         assert_eq!((i.get("1", 60), i.get("2", 60), i.get("3", 60)), (Some(icon(1, 8)), None, None));
         i.put("4", 60, &icon(4, 8)).unwrap();
         drop(i);
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         assert_eq!((i.get("1", 60), i.get("4", 60)), (Some(icon(1, 8)), Some(icon(4, 8))));
         drop(i);
         for junk in [&b"not icons at all, just some words"[..], &[0xff; 5000], &[]] {
             std::fs::write(&f, junk).unwrap();
-            let mut i = Icons::open(&f).unwrap();
+            let mut i = Icons::open(&f, 20_000).unwrap();
             assert_eq!(i.get("1", 60), None);
             i.put("1", 60, &icon(1, 8)).unwrap();
             assert_eq!(i.get("1", 60), Some(icon(1, 8)));
@@ -194,16 +203,30 @@ mod tests {
         std::fs::remove_file(f).unwrap();
     }
     #[test]
+    fn programs_that_are_gone_are_forgotten() {
+        let f = file("gone");
+        let mut i = Icons::open(&f, 20_001).unwrap();
+        i.put("old", 60, &icon(1, 8)).unwrap();
+        i.put("new", 60, &icon(50, 8)).unwrap();
+        assert_eq!(i.older(20_010), ["old"]);
+        drop(i);
+        let mut i = Icons::open(&f, 20_065).unwrap();
+        assert_eq!((i.get("old", 60), i.get("new", 60)), (None, Some(icon(50, 8))));
+        drop(i);
+        assert_eq!(std::fs::metadata(&f).unwrap().len(), (HEAD + 3 + 8 * 8 * 4) as u64);
+        std::fs::remove_file(f).unwrap();
+    }
+    #[test]
     fn it_does_not_grow_for_ever() {
         let f = file("grows");
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         for n in 0..120 {
             i.put("a", 60, &icon(n, 60)).unwrap();
             i.put("b", 60, &icon(7, 60)).unwrap();
         }
         drop(i);
         let before = std::fs::metadata(&f).unwrap().len();
-        let mut i = Icons::open(&f).unwrap();
+        let mut i = Icons::open(&f, 20_000).unwrap();
         assert!(before > 3_000_000 && std::fs::metadata(&f).unwrap().len() < 40_000);
         assert_eq!((i.get("a", 60), i.get("b", 60)), (Some(icon(119, 60)), Some(icon(7, 60))));
         drop(i);

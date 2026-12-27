@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
-use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Graphics::Gdi::*;
 
 /// As many tiles as the shader takes.
 const MOST: usize = 16;
@@ -173,6 +173,35 @@ impl Gpu {
         }
     }
 
+    /// The part of the screen under the window, the way any program can ask for it.
+    pub fn fetch(&self, on: RECT) -> Result<()> {
+        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        unsafe {
+            let screen = GetDC(None);
+            let mem = CreateCompatibleDC(Some(screen));
+            let mut bits = std::ptr::null_mut();
+            let made = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+            let done = made.and_then(|b| {
+                let was = SelectObject(mem, b.into());
+                let r = BitBlt(mem, 0, 0, w, h, Some(screen), on.left, on.top, SRCCOPY);
+                let _ = GdiFlush();
+                if r.is_ok() && !bits.is_null() {
+                    self.ctx.UpdateSubresource(&self.behind, 0, None, bits, w as u32 * 4, 0);
+                    self.fresh.set(true);
+                }
+                SelectObject(mem, was);
+                let _ = DeleteObject(b.into());
+                r
+            });
+            let _ = DeleteDC(mem);
+            ReleaseDC(None, screen);
+            done
+        }
+    }
     /// Copy the part of the screen that lies under the window.
     pub fn take(&self, screen: &ID3D11Texture2D, on: RECT, area: RECT) {
         let c = RECT { left: on.left.max(area.left), top: on.top.max(area.top), right: on.right.min(area.right), bottom: on.bottom.min(area.bottom) };
