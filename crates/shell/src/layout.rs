@@ -103,11 +103,10 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
-/// In the upper right corner, `away` from the side and from `top`, what is above it.
-pub fn corner(ctx: Ctx, top: f32, away: f32, s: (f32, f32)) -> Rect {
-    let y = top + away;
-    let (w, h) = (s.0.min((ctx.w - 2.0 * away).max(1.0)), s.1.min((ctx.h - y - away).max(1.0)));
-    rect(ctx.w - away - w, y, w, h)
+/// In the right corner next to the bar, which takes `bar` of the height: `away` from both, at the bottom if the bar is.
+pub fn corner(ctx: Ctx, bottom: bool, bar: f32, away: f32, s: (f32, f32)) -> Rect {
+    let (w, h) = (s.0.min((ctx.w - 2.0 * away).max(1.0)), s.1.min((ctx.h - bar - 2.0 * away).max(1.0)));
+    rect(ctx.w - away - w, if bottom { ctx.h - bar - away - h } else { bar + away }, w, h)
 }
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
@@ -173,11 +172,14 @@ mod tests {
     fn the_corner_holds_any_panel() {
         for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (320.0, 480.0)] {
             let (ctx, _) = screen(w, h);
-            for top in [0.0, 60.0] {
+            for bar in [0.0, 60.0] {
                 for size in [(384.0, 440.0), (384.0, 900.0)] {
-                    let r = corner(ctx, top, 12.0, size);
-                    assert_eq!((r.right(), r.y), (w - 12.0, top + 12.0));
+                    let r = corner(ctx, false, bar, 12.0, size);
+                    assert_eq!((r.right(), r.y), (w - 12.0, bar + 12.0));
                     assert!(r.x >= 12.0 && r.bottom() <= h - 12.0, "{r:?} on {w}x{h}");
+                    let r = corner(ctx, true, bar, 12.0, size);
+                    assert_eq!((r.right(), r.bottom()), (w - 12.0, h - bar - 12.0));
+                    assert!(r.x >= 12.0 && r.y >= 12.0, "{r:?} on {w}x{h}");
                 }
             }
         }

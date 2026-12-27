@@ -1,6 +1,7 @@
 //! The control centre in the corner: what it is told, and what a click in it means here.
-use crate::app::App;
+use crate::app::{App, Tick};
 use crate::jobs::Msg;
+use crate::overlay::{Overlay, Side};
 use crate::state::*;
 use liquidows_control as control;
 use liquidows_core::config::{Edge, Island};
@@ -9,21 +10,37 @@ use std::rc::Rc;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 impl App {
-    /// Open it on that screen, or close it.
-    pub fn control(&mut self, monitor: isize) {
-        let Some(s) = self.screen(monitor).or(self.screens.first()) else { return };
+    /// Where it opens on that screen.
+    pub fn control_place(&self, s: &Overlay) -> control::Place {
         let (m, scale) = (&s.m, s.scale);
-        // Below the bar, if that is at the top. The size follows the screen only, not how big the bar is set to be.
-        let bar = if self.st.cfg.bar.edge == Edge::Top { s.bar_reach() } else { 0.0 };
+        // In the right corner next to the bar, wherever that is. The size follows the screen only, not how big the bar is set to be.
+        let low = self.st.cfg.bar.edge == Edge::Bottom;
+        let bar = (s.bar_reach(low) * scale) as i32;
+        let (top, bottom) = if low { (m.y, m.y + m.h - bar) } else { (m.y + bar, m.y + m.h) };
         // It runs out of the block that was clicked and back into it.
         let from = s.island(Island::Status).or_else(|| s.island(Island::Pill)).map(|r| {
             let px = |v: f32, o: i32| o + (v * scale).round() as i32;
             [px(r.x, m.x), px(r.y, m.y), px(r.right(), m.x), px(r.bottom(), m.y)]
         });
-        let place = control::Place { right: m.x + m.w, top: m.y + (bar * scale) as i32, bottom: m.y + m.h, scale: m.scale, from };
-        self.st.monitor = m.id;
+        control::Place { right: m.x + m.w, top, bottom, low, scale: m.scale, from }
+    }
+    /// Somebody is about to open it: have the window and the graphics card ready.
+    pub fn warm_control(&self, n: usize) {
+        control::warm(self.control_place(&self.screens[n]), self.link.post(Msg::Control));
+    }
+    /// Open it on that screen, or close it.
+    pub fn control(&mut self, monitor: isize) {
+        let Some(s) = self.screen(monitor).or(self.screens.first()) else { return };
+        let (place, id) = (self.control_place(s), s.m.id);
+        self.st.monitor = id;
         if !control::shown() {
             self.close(false);
+            // A bar that hides comes out for it, so there is a block to come out of. It leaves again once this is closed.
+            if self.revealed.is_none() && !self.covered.contains(&id) && self.screen(id).is_some_and(|s| s.side != Side::Here) {
+                self.revealed = Some(id);
+                self.after(Tick::Look, 400);
+                self.aside();
+            }
             // What Windows does not announce is asked for each time.
             let _ = self.to.net.send(net::Cmd::Refresh);
             let _ = self.to.light.send(power::Cmd::Refresh);

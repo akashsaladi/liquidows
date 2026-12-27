@@ -64,7 +64,7 @@ pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
 
-/// The pages behind the control centre open where it is, in the upper right corner.
+/// The pages behind the control centre open where it is, in the right corner next to the bar.
 pub fn in_the_corner(w: &What) -> bool {
     matches!(w, What::Quick(_))
 }
@@ -402,13 +402,13 @@ impl Overlay {
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         // As far from the corner as the control centre, whose size does not follow that of the bar.
         let away = liquidows_control::AWAY * self.m.scale / self.scale;
-        let top = if bottom { 0.0 } else { self.bar.iter().map(|b| b.1.rect.bottom()).fold(0.0, f32::max) };
+        let reach = self.bar_reach(bottom);
         // The block in the bar that the control centre and its pages belong to.
         let block = self.bar.iter().find(|b| b.0 == Island::Status).or_else(|| self.bar.iter().find(|b| b.0 == Island::Pill)).map(|b| px(b.1.rect, self.scale).center_point());
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
-                w if in_the_corner(w) => layout::corner(cx.ctx, top, away, s),
+                w if in_the_corner(w) => layout::corner(cx.ctx, bottom, reach, away, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -420,7 +420,7 @@ impl Overlay {
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             let cornered = want.as_ref().is_some_and(|p| in_the_corner(&p.what));
-            let anchor = if cornered { (1.0, 0.0) } else { anchor };
+            let anchor = if cornered { (1.0, if bottom { 1.0 } else { 0.0 }) } else { anchor };
             // Nothing travels across the screen between the bar and the corner: one goes, the other comes.
             if want.is_some() && slot.as_ref().is_some_and(|s| in_the_corner(&s.what) != cornered) {
                 if let Some(s) = slot.take() {
@@ -442,7 +442,7 @@ impl Overlay {
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
-                        _ if cornered => (r.right(), r.y),
+                        _ if cornered => (r.right(), if bottom { r.bottom() } else { r.y }),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
@@ -710,8 +710,9 @@ impl Overlay {
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
     /// How far down from the top of the screen the islands reach.
-    pub fn bar_reach(&self) -> f32 {
-        self.bar.iter().map(|b| b.1.rect.bottom()).fold(0.0, f32::max)
+    /// How much of the height the bar takes, with the gap between it and the edge it is at.
+    pub fn bar_reach(&self, bottom: bool) -> f32 {
+        self.bar.iter().map(|b| if bottom { self.ctx.h - b.1.rect.y } else { b.1.rect.bottom() }).fold(0.0, f32::max)
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
