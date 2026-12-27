@@ -194,7 +194,7 @@ impl Painter {
         self.draw(at, i, w, figs)
     }
 
-    fn cover(&self, p: &Pixels, x: f32, y: f32, side: f32) -> Result<()> {
+    fn cover(&self, p: &Pixels, x: f32, y: f32, side: f32, round: f32) -> Result<()> {
         unsafe {
             let d = D2D1_BITMAP_PROPERTIES { pixelFormat: PIXELS, dpiX: 96.0, dpiY: 96.0 };
             let b = self.to.CreateBitmap(D2D_SIZE_U { width: p.w, height: p.h }, Some(p.bgra.as_ptr().cast()), p.w * 4, &d)?;
@@ -202,7 +202,7 @@ impl Painter {
             // The middle of it, if it is not square.
             let k = side / p.w.min(p.h) as f32;
             brush.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x - (p.w as f32 * k - side) / 2.0, M32: y - (p.h as f32 * k - side) / 2.0 });
-            self.to.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(x, y, side, side), radiusX: 17.0, radiusY: 17.0 }, &brush);
+            self.to.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: area(x, y, side, side), radiusX: round, radiusY: round }, &brush);
         }
         Ok(())
     }
@@ -234,14 +234,20 @@ impl Painter {
                     self.fading(state, &self.thin, x + 81.0, y + 57.5, 106.0, White(0.33));
                 }
                 Media => self.media(m, x, y)?,
-                Bluetooth => self.draw(mid, on, 2.7, &[Line(&[(-10.6, -8.8), (10.4, 8.9), (0.0, 17.4), (0.0, -17.4), (10.4, -8.9), (-10.6, 8.8)], false)])?,
-                Nearby => {
-                    self.fill(mid, on, &[Disc(0.0, 0.0, 3.4)])?;
-                    // Waves to both sides of a sender.
-                    let both = |r: f32| [Arc(0.0, 0.0, r, -52.0, 52.0), Arc(0.0, 0.0, r, 128.0, 232.0)];
-                    for r in [8.6, 13.6, 18.6] {
-                        self.draw(mid, on, 2.4, &both(r))?;
-                    }
+                Bluetooth => {
+                    let on = m.bluetooth == Some(true);
+                    let at = (x + 45.0, y + 46.0);
+                    self.fill(at, if on { White(1.0) } else { White(0.15) }, &[Disc(0.0, 0.0, 26.2)])?;
+                    let i = if on { Blue } else { White(1.0) };
+                    self.draw(at, i, 2.4, &[Line(&[(-8.2, -6.8), (8.0, 6.9), (0.0, 13.4), (0.0, -13.4), (8.0, -6.9), (-8.2, 6.8)], false)])?;
+                    self.text("Bluetooth", &self.bold, x + 81.0, y + 33.5, 116.0, White(1.0));
+                    let state = match m.bluetooth {
+                        Some(true) if !m.device.is_empty() => &m.device,
+                        Some(true) => tr("Not connected"),
+                        Some(false) => tr("Off"),
+                        None => tr("Not available"),
+                    };
+                    self.fading(state, &self.thin, x + 81.0, y + 57.5, 106.0, White(0.33));
                 }
                 Focus => {
                     let at = (x + 45.0, y + 46.0);
@@ -249,18 +255,17 @@ impl Painter {
                     self.moon(at, if m.focus { Blue } else { White(1.0) })?;
                     self.text(tr("Focus"), &self.bold, x + 81.0, y + 45.5, 112.0, White(1.0));
                 }
-                Tasks => {
-                    self.fill(mid, White(1.0), &[Round(-24.0, -15.2, 7.8, 7.6, 1.6), Round(-24.0, -3.6, 7.8, 7.6, 1.6), Round(-24.0, 8.0, 7.8, 7.6, 1.6)])?;
-                    self.draw(mid, White(1.0), 3.9, &[Round(-9.6, -12.8, 28.8, 25.6, 3.6)])?;
-                }
-                Cast => {
-                    self.draw(
-                        mid,
-                        White(0.40),
-                        3.4,
-                        &[Line(&[(10.4, -12.6), (10.2, -14.6), (8.6, -16.2), (-18.4, -16.2), (-20.6, -15.2), (-21.4, -13.0), (-21.4, 5.0), (-20.6, 7.2), (-18.6, 8.0)], false)],
-                    )?;
-                    self.draw(mid, White(1.0), 3.7, &[Round(-13.4, -8.8, 32.6, 25.6, 3.6)])?;
+                Background => {
+                    let place = |k: usize| x + SLOT.0 + SLOT.1 * k as f32;
+                    for (k, (_, p)) in m.icons.iter().take(m.placed()).enumerate() {
+                        self.cover(p, place(k) - 13.0, y + 22.0, 26.0, 4.0)?;
+                    }
+                    if m.icons.len() > m.placed() {
+                        let cx = place(m.placed());
+                        self.fill((cx, y + 35.0), White(0.17), &[Disc(0.0, 0.0, 16.5)])?;
+                        self.text(&format!("+{}", m.icons.len() - m.placed()), &self.link, cx - 20.0, y + 35.4, 40.0, White(1.0));
+                    }
+                    self.text(&format!("{} · {}", tr("In the background"), m.icons.len()), &self.link, x + 8.0, y + 68.0, r.w - 16.0, White(0.42));
                 }
                 Brightness => {
                     self.text(tr("Brightness"), &self.bold, x + 22.0, y + 26.5, 300.0, White(1.0));
@@ -297,17 +302,20 @@ impl Painter {
                     self.fill(mid, White(1.0), &[Pie(0.0, 0.0, 19.0, 90.0, 270.0), Pie(0.0, 0.0, 8.0, 90.0, 270.0)])?;
                     self.fill(mid, White(1.0), &[Pie(0.0, 0.0, 8.0, -90.0, 90.0)])?;
                 }
-                Calculator => {
-                    let mut f = vec![Round(-15.6, -21.0, 31.2, 42.0, 6.0), Round(-10.2, -14.8, 20.4, 6.6, 1.8), Round(-9.6, 11.0, 12.2, 4.2, 2.1), Disc(7.4, 13.1, 2.15)];
-                    for y in [-1.7, 5.6] {
-                        f.extend([-7.4, 0.0, 7.4].map(|x| Disc(x, y, 2.15)));
+                Microphone => {
+                    let on = if m.silent.is_none() { White(0.4) } else { on };
+                    self.fill(mid, on, &[Round(-6.2, -20.0, 12.4, 23.0, 6.2)])?;
+                    self.draw(mid, on, 2.9, &[Arc(0.0, -3.0, 11.6, 0.0, 180.0), Line(&[(0.0, 8.8), (0.0, 17.0)], false), Line(&[(-6.4, 17.4), (6.4, 17.4)], false)])?;
+                    if m.silent == Some(true) {
+                        self.draw(mid, on, 2.9, &[Line(&[(-16.0, -16.0), (16.0, 16.0)], false)])?;
                     }
-                    self.fill(mid, White(1.0), &f)?;
                 }
-                Timer => {
-                    self.draw(mid, White(0.40), 3.3, &[Arc(0.0, 0.0, 17.4, -90.0, 224.0), Line(&[(0.0, -17.4), (0.0, -9.6)], false)])?;
-                    self.puffy(mid, White(1.0), 1.4, &[Line(&[(-8.4, -8.8), (2.4, -0.8), (0.4, 1.9)], true)])?;
-                    self.fill(mid, White(1.0), &[Disc(1.0, 0.8, 2.5)])?;
+                Saver => {
+                    let on = if m.saver.is_none() { White(0.4) } else { on };
+                    // A battery with a leaf in it.
+                    self.draw(mid, on, 2.8, &[Round(-20.0, -11.0, 36.0, 22.0, 5.6)])?;
+                    self.fill(mid, on, &[Round(18.6, -4.4, 3.4, 8.8, 1.7)])?;
+                    self.leaf(mid, on)?;
                 }
                 Screenshot => {
                     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
@@ -323,6 +331,31 @@ impl Painter {
         unsafe { self.to.EndDraw(None, None) }
     }
 
+    /// Two arcs that meet in a tip, and the stalk.
+    fn leaf(&self, (cx, cy): (f32, f32), i: Ink) -> Result<()> {
+        unsafe {
+            let p = self.f.CreatePathGeometry()?;
+            let s = p.Open()?;
+            let arc = |to| {
+                s.AddArc(&D2D1_ARC_SEGMENT {
+                    point: to,
+                    size: D2D_SIZE_F { width: 9.4, height: 9.4 },
+                    rotationAngle: 0.0,
+                    sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    arcSize: D2D1_ARC_SIZE_SMALL,
+                })
+            };
+            let (a, b) = (v(cx - 8.6, cy + 4.6), v(cx + 5.0, cy - 5.4));
+            s.BeginFigure(a, D2D1_FIGURE_BEGIN_FILLED);
+            arc(b);
+            arc(a);
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            s.Close()?;
+            self.dip(i);
+            self.to.FillGeometry(&p, &self.ink, None);
+        }
+        self.draw((cx, cy), i, 1.7, &[Line(&[(-11.6, 6.8), (-7.6, 3.8)], false)])
+    }
     /// A disc that another one has bitten into.
     fn moon(&self, (cx, cy): (f32, f32), i: Ink) -> Result<()> {
         unsafe {
@@ -354,7 +387,7 @@ impl Painter {
     fn media(&self, m: &Model, x: f32, y: f32) -> Result<()> {
         let (title, artist) = m.song.as_ref().map_or((tr("Nothing is playing"), ""), |s| (&s.title, &s.artist));
         if let Some(c) = m.song.as_ref().and_then(|s| s.cover.as_ref()) {
-            self.cover(c, x + 19.0, y + 19.0, 61.0)?;
+            self.cover(c, x + 19.0, y + 19.0, 61.0, 17.0)?;
         } else {
             let at = (x + 49.5, y + 49.5);
             self.fill(at, White(0.15), &[Round(-30.5, -30.5, 61.0, 61.0, 17.0)])?;

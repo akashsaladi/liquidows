@@ -324,7 +324,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, Act::Open(What::Quick(Quick::Main)), "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
+    head(ui, &mut a, Act::Toggle(What::Quick(Quick::Main)), "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
     let foot = a.cut_bottom(36.0);
     ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
     a.cut_bottom(10.0);

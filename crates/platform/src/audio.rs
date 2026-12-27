@@ -30,6 +30,8 @@ pub struct Session {
 pub struct Sound {
     pub volume: f32,
     pub muted: bool,
+    /// Whether the microphone is switched off, if there is one.
+    pub mic: Option<bool>,
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
@@ -42,6 +44,7 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    ToggleMic,
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -295,10 +298,16 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
+            let mic = e.GetDefaultAudioEndpoint(eCapture, eCommunications).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)).ok();
+            if let (Cmd::ToggleMic, Some(m)) = (&next, &mic) {
+                let off = m.GetMute().is_ok_and(|m| m.as_bool());
+                let _ = m.SetMute(!off, std::ptr::null());
+            }
             let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
+                now.mic = mic.and_then(|m| m.GetMute().ok()).map(|m| m.as_bool());
                 if watch {
                     now.sessions = sessions(d);
                 }

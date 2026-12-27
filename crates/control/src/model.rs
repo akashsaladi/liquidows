@@ -15,15 +15,14 @@ pub enum Tile {
     Wifi,
     Media,
     Bluetooth,
-    Nearby,
     Focus,
-    Tasks,
-    Cast,
+    /// What other programs keep in the notification area.
+    Background,
     Brightness,
     Volume,
     Dark,
-    Calculator,
-    Timer,
+    Microphone,
+    Saver,
     Screenshot,
     Settings,
 }
@@ -43,23 +42,21 @@ impl Rect {
 }
 
 /// Where the tiles are and how round, measured from the corner of the first one.
-pub const TILES: [(Tile, Rect, f32); 14] = {
+pub const TILES: [(Tile, Rect, f32); 12] = {
     const fn t(k: Tile, x: f32, y: f32, w: f32, h: f32, r: f32) -> (Tile, Rect, f32) {
         (k, Rect { x, y, w, h }, r)
     }
     [
         t(Wifi, 0.0, 0.0, 202.0, 92.0, 46.0),
         t(Media, 220.0, 0.0, 202.0, 202.0, 48.0),
-        t(Bluetooth, 0.0, 110.0, 92.0, 92.0, 46.0),
-        t(Nearby, 110.0, 110.0, 92.0, 92.0, 46.0),
+        t(Bluetooth, 0.0, 110.0, 202.0, 92.0, 46.0),
         t(Focus, 0.0, 220.0, 202.0, 92.0, 46.0),
-        t(Tasks, 220.0, 220.0, 92.0, 92.0, 46.0),
-        t(Cast, 330.0, 220.0, 92.0, 92.0, 46.0),
+        t(Background, 220.0, 220.0, 202.0, 92.0, 46.0),
         t(Brightness, 0.0, 330.0, 422.0, 92.0, 38.0),
         t(Volume, 0.0, 440.0, 422.0, 92.0, 38.0),
         t(Dark, 0.0, 550.0, 92.0, 92.0, 46.0),
-        t(Calculator, 110.0, 550.0, 92.0, 92.0, 46.0),
-        t(Timer, 220.0, 550.0, 92.0, 92.0, 46.0),
+        t(Microphone, 110.0, 550.0, 92.0, 92.0, 46.0),
+        t(Saver, 220.0, 550.0, 92.0, 92.0, 46.0),
         t(Screenshot, 330.0, 550.0, 92.0, 92.0, 46.0),
         t(Settings, 142.0, 666.0, 138.0, 34.0, 17.0),
     ]
@@ -67,10 +64,18 @@ pub const TILES: [(Tile, Rect, f32); 14] = {
 /// Where the sliders run: from, and how long.
 pub const BRIGHT_BAR: (f32, f32) = (51.0, 318.0);
 pub const VOLUME_BAR: (f32, f32) = (51.0, 266.0);
+/// Icons side by side on the tile for the background: how many, the middle of the first, from one to the next.
+pub const SLOTS: usize = 4;
+pub const SLOT: (f32, f32) = (44.0, 38.0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     WifiPower,
+    /// The Bluetooth devices there are.
+    Devices,
+    /// An icon of the notification area, and the menu it has.
+    Icon(usize),
+    IconMenu(usize),
     Prev,
     Play,
     Next,
@@ -97,7 +102,13 @@ pub struct Model {
     pub wifi: Option<bool>,
     pub network: String,
     pub bluetooth: Option<bool>,
-    pub nearby: bool,
+    /// What is connected.
+    pub device: String,
+    /// The icons of the notification area, each with its number there.
+    pub icons: Vec<(usize, Arc<Pixels>)>,
+    /// Whether the microphone is switched off, and whether power is saved.
+    pub silent: Option<bool>,
+    pub saver: Option<bool>,
     pub song: Option<Song>,
     /// The screen it belongs to, and how bright that is.
     pub bright: Option<(isize, f32)>,
@@ -114,9 +125,17 @@ impl Model {
     /// How white a tile is: what is switched on shines.
     pub fn lit(&self, t: Tile) -> bool {
         match t {
-            Bluetooth => self.bluetooth == Some(true),
-            Nearby => self.nearby,
+            Microphone => self.silent == Some(true),
+            Saver => self.saver == Some(true),
             _ => false,
+        }
+    }
+    /// So many icons have a place of their own. With more of them the last place says how many there are besides.
+    pub fn placed(&self) -> usize {
+        if self.icons.len() > SLOTS {
+            SLOTS - 1
+        } else {
+            self.icons.len()
         }
     }
     /// Takes a point of the window.
@@ -131,7 +150,13 @@ impl Model {
                 72.0..130.0 => Act::Play,
                 _ => Act::Next,
             },
+            Media if self.song.is_some() => Act::Tile(*t),
             Media => Act::Nothing,
+            Bluetooth if (x - 45.0).hypot(y - 46.0) >= 30.0 => Act::Devices,
+            Background if y < 56.0 => match self.icons.get(((x - SLOT.0) / SLOT.1 + 0.5).floor().max(-1.0) as isize as usize) {
+                Some(i) if ((x - SLOT.0) / SLOT.1).round() < self.placed() as f32 => Act::Icon(i.0),
+                _ => Act::Tile(*t),
+            },
             Brightness if y > 38.0 && self.bright.is_some() => Act::Slide(*t, slid(BRIGHT_BAR, x)),
             Volume if y > 38.0 && x < 46.0 => Act::Mute,
             Volume if y > 38.0 && x > 362.0 => Act::SoundDevice,
@@ -177,12 +202,27 @@ mod tests {
         assert_eq!(at(&m, 45.0, 46.0), Act::WifiPower);
         assert_eq!(at(&m, 150.0, 46.0), Act::Tile(Wifi));
         assert_eq!(at(&m, 100.0, 46.0 + 55.0), Act::Outside);
+        assert_eq!((at(&m, 45.0, 156.0), at(&m, 150.0, 156.0)), (Act::Tile(Bluetooth), Act::Devices));
     }
     #[test]
     fn buttons_of_the_player() {
         let m = Model::default();
         assert_eq!([263.0, 322.0, 377.0].map(|x| at(&m, x, 163.0)), [Act::Prev, Act::Play, Act::Next]);
         assert_eq!(at(&m, 300.0, 40.0), Act::Nothing);
+        let m = Model { song: Some(Song::default()), ..m };
+        assert_eq!(at(&m, 300.0, 40.0), Act::Tile(Media), "to the program that plays");
+    }
+    #[test]
+    fn icons_in_the_background() {
+        let dot = Arc::new(Pixels { w: 1, h: 1, bgra: vec![255; 4] });
+        let with = |n: usize| Model { icons: (0..n).map(|i| (i * 2, dot.clone())).collect(), ..Default::default() };
+        let row = |m: &Model| [264.0, 302.0, 340.0, 378.0].map(|x| at(m, x, 256.0));
+        let all = Act::Tile(Background);
+        assert_eq!(row(&with(0)), [all; 4]);
+        assert_eq!(row(&with(2)), [Act::Icon(0), Act::Icon(2), all, all]);
+        assert_eq!(row(&with(4)), [Act::Icon(0), Act::Icon(2), Act::Icon(4), Act::Icon(6)]);
+        assert_eq!(row(&with(9)), [Act::Icon(0), Act::Icon(2), Act::Icon(4), all], "the last place says how many more there are");
+        assert_eq!((at(&with(4), 222.0, 256.0), at(&with(4), 300.0, 290.0)), (all, all));
     }
     #[test]
     fn sliders_reach_both_ends() {

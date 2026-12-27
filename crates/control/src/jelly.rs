@@ -188,6 +188,7 @@ impl Jelly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Tile;
 
     fn run(j: &mut Jelly, secs: f32) -> f32 {
         let mut t = 0.0;
@@ -247,14 +248,18 @@ mod tests {
     fn a_touch_swells_and_wobbles_back() {
         let mut j = Jelly::new(false, Source::default());
         run(&mut j, 3.0);
-        j.touch(Some(2), Some((90.0, 190.0)));
+        // Two round ones next to each other.
+        let of = |t| TILES.iter().position(|x| x.0 == t).unwrap();
+        let (one, other) = (of(Tile::Microphone), of(Tile::Saver));
+        let r = TILES[one].1;
+        j.touch(Some(one), Some((r.x + ROOM + 60.0, r.y + ROOM + 50.0)));
         run(&mut j, 3.0);
-        assert!(j.look(2).hw > 46.0 && j.look(3).hw == 46.0);
+        assert!(j.look(one).hw > 46.0 && j.look(other).hw == 46.0);
         j.touch(None, None);
         let mut least = f32::MAX;
         for _ in 0..60 {
             j.step(1.0 / 60.0);
-            least = least.min(j.look(2).hh);
+            least = least.min(j.look(one).hh);
         }
         assert!(least < 45.5, "it swings through: {least}");
         run(&mut j, 3.0);

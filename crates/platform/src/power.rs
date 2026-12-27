@@ -48,10 +48,11 @@ fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     let h = (*DLL.get_or_init(|| unsafe { LoadLibraryExW(w!("powrprof.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().map(|h| h.0 as isize) }))?;
     unsafe { GetProcAddress(HMODULE(h as _), name) }
 }
-/// The slider in Windows' power settings. `None` when the current plan has no modes.
+/// The slider in Windows' power settings. `None` when the current plan has no modes. What was chosen, not what is in
+/// force: Windows may save power on its own account for a while, and a switch that shows that would seem to do nothing.
 pub fn mode() -> Option<Mode> {
     unsafe {
-        let f: unsafe extern "system" fn(*mut GUID) -> u32 = std::mem::transmute(powrprof(s!("PowerGetEffectiveOverlayScheme"))?);
+        let f: unsafe extern "system" fn(*mut GUID) -> u32 = std::mem::transmute(powrprof(s!("PowerGetActualOverlayScheme")).or_else(|| powrprof(s!("PowerGetEffectiveOverlayScheme")))?);
         let mut g = GUID::zeroed();
         (f(&mut g) == 0).then_some(match g {
             EFFICIENCY => Mode::Efficiency,

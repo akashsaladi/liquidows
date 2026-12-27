@@ -251,10 +251,10 @@ fn act(h: HWND, a: Act) {
     match a {
         Act::Nothing | Act::Slide(..) => {}
         Act::Outside => hide(h, true),
-        Act::WifiPower | Act::Prev | Act::Play | Act::Next | Act::Mute | Act::Tile(Tile::Bluetooth | Tile::Dark | Tile::Focus) => tell(a),
+        Act::WifiPower | Act::Prev | Act::Play | Act::Next | Act::Mute | Act::Tile(Tile::Bluetooth | Tile::Dark | Tile::Focus | Tile::Microphone | Tile::Saver) => tell(a),
         // Everything else opens something.
-        Act::SoundDevice | Act::Tile(_) => {
-            hide(h, !matches!(a, Act::SoundDevice | Act::Tile(Tile::Wifi | Tile::Settings)));
+        Act::SoundDevice | Act::Devices | Act::Icon(_) | Act::IconMenu(_) | Act::Tile(_) => {
+            hide(h, !matches!(a, Act::SoundDevice | Act::Devices | Act::Tile(Tile::Wifi | Tile::Background | Tile::Settings)));
             tell(a);
         }
     }
@@ -334,6 +334,13 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // Only where the button also went down.
                 if !held && was == tile_at(x, y) {
                     act(h, a);
+                }
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = point();
+                let a = shared().hit(x, y);
+                if let Act::Icon(i) = a {
+                    act(h, Act::IconMenu(i));
                 }
             }
             WM_CLOSE => drop(DestroyWindow(h)),

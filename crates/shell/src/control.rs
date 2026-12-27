@@ -5,9 +5,9 @@ use crate::overlay::{Overlay, Side};
 use crate::state::*;
 use liquidows_control as control;
 use liquidows_core::config::{Edge, Island};
-use liquidows_platform::{media, net, power, util};
+use liquidows_platform::power::Mode;
+use liquidows_platform::{audio, media, net, power, tray};
 use std::rc::Rc;
-use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 impl App {
     /// Where it opens on that screen.
@@ -42,7 +42,9 @@ impl App {
                 self.aside();
             }
             // What Windows does not announce is asked for each time.
-            let _ = self.to.net.send(net::Cmd::Refresh);
+            let _ = self.to.net.send(net::Cmd::Devices);
+            let _ = self.to.audio.send(audio::Cmd::Refresh);
+            let _ = self.to.power.send(power::Pick::Refresh);
             let _ = self.to.light.send(power::Cmd::Refresh);
             self.feed_control();
         }
@@ -50,12 +52,13 @@ impl App {
     }
 
     pub fn feed_control(&self) {
-        const NEAR: &str = r"Software\Microsoft\Windows\CurrentVersion\CDP";
         let st = &self.st;
         let song = st.track.as_ref().map(|t| control::Song { title: t.title.clone(), artist: t.artist.clone(), cover: st.cover.as_ref().map(|c| c.0.clone()), playing: t.playing });
-        let nearby = util::reg_u32(HKEY_CURRENT_USER, NEAR, "NearShareChannelUserAuthzPolicy").is_some_and(|n| n > 0);
+        let device = st.net.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
+        let icons = st.tray.iter().enumerate().filter(|(_, i)| i.available()).filter_map(|(n, i)| Some((n, i.image.clone()?))).collect();
         control::set(|m| {
-            (m.wifi, m.bluetooth, m.nearby) = (st.net.wifi, st.net.bluetooth, nearby);
+            (m.wifi, m.bluetooth, m.device, m.icons) = (st.net.wifi, st.net.bluetooth, device, icons);
+            (m.silent, m.saver) = (st.sound.mic, st.mode.map(|m| m == Mode::Efficiency));
             m.network.clone_from(&st.net.name);
             (m.volume, m.muted) = (st.sound.volume, st.sound.muted);
             m.bright = st.screens.iter().find(|s| s.monitor == st.monitor).map(|s| (s.monitor, s.level));
@@ -85,6 +88,10 @@ impl App {
             C::Next => Act::Media(media::Cmd::Next),
             C::Mute => Act::Mute,
             C::SoundDevice => quick(Quick::Sound),
+            C::Devices if self.st.net.bluetooth.is_some() => quick(Quick::Bluetooth),
+            C::Devices => url("ms-settings:bluetooth"),
+            C::Icon(i) => return self.background(i, tray::Click::Left),
+            C::IconMenu(i) => return self.background(i, tray::Click::Right),
             C::Tile(t) => match t {
                 Tile::Wifi if self.st.net.wifi.is_some() => quick(Quick::Wifi),
                 Tile::Wifi => url("ms-settings:network"),
@@ -92,29 +99,38 @@ impl App {
                     Some(on) => Act::Bluetooth(!on),
                     None => url("ms-settings:bluetooth"),
                 },
-                Tile::Nearby => url("ms-settings:crossdevice"),
                 Tile::Focus if self.st.timer.as_ref().is_some_and(|t| t.focus) => Act::TimerStop,
                 Tile::Focus => Act::Focus,
-                Tile::Tasks => {
-                    util::thread("open", || {
-                        let _ = util::run("explorer.exe", "shell:::{3080F90E-D7AD-11D9-BD95-0000947B0257}", false);
-                    });
+                // The program that plays, or its window if that is open.
+                Tile::Media => match self.st.track.as_ref().and_then(|t| crate::views::home::player_target(&self.st, &t.app)) {
+                    Some(a) => a,
+                    None => return,
+                },
+                Tile::Microphone => {
+                    let _ = self.to.audio.send(audio::Cmd::ToggleMic);
                     return;
                 }
-                Tile::Cast => url("ms-settings-connectabledevices:devicediscovery"),
+                Tile::Saver => match self.st.mode {
+                    Some(m) => Act::Mode(if m == Mode::Efficiency { Mode::Balanced } else { Mode::Efficiency }),
+                    None => quick(Quick::Power),
+                },
                 Tile::Dark => {
                     let dark = self.st.pal.dark;
                     Act::Set(Rc::new(move |c| c.look.flip(dark)))
                 }
-                Tile::Calculator => url("calculator:"),
-                Tile::Timer => url("ms-clock:"),
                 Tile::Screenshot => url("ms-screenclip:"),
-                Tile::Settings => quick(Quick::Main),
-                Tile::Media | Tile::Brightness | Tile::Volume => return,
+                Tile::Background | Tile::Settings => quick(Quick::Main),
+                Tile::Brightness | Tile::Volume => return,
             },
             C::Nothing | C::Outside => return,
         };
         let at = crate::acts::At { monitor: self.st.monitor, ..self.keyboard() };
         self.act(act, at);
+    }
+    /// A click on an icon of the notification area. What the program opens belongs to the block the glass goes back into.
+    fn background(&mut self, i: usize, c: tray::Click) {
+        let monitor = self.st.monitor;
+        let block = self.screen(monitor).and_then(|s| s.island(Island::Status).or_else(|| s.island(Island::Pill))).unwrap_or_default();
+        self.tray_icon(i, crate::acts::At { monitor, from: block, x: block.cx(), y: block.cy(), ..self.keyboard() }, c);
     }
 }

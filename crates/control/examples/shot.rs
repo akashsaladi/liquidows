@@ -6,7 +6,27 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let px = (0..128 * 128).flat_map(|i| if (((i % 128) as f32 - 64.0).hypot((i / 128) as f32 - 64.0) / 9.0) as i32 & 1 == 0 { [48, 40, 226, 255] } else { [70, 150, 250, 255] }).collect();
     let song = Some(liquidows_control::Song { title: "Evening".into(), artist: "The Long Name Orchestra".into(), cover: Some(Arc::new(Pixels { w: 128, h: 128, bgra: px })), playing: false });
-    let m = liquidows_control::Model { wifi: Some(true), network: "Home".into(), bluetooth: Some(true), nearby: true, song, bright: Some((1, 0.588)), volume: 0.82, ..Default::default() };
+    // `icons=N`: so many programs in the background.
+    let n: usize = a.iter().find_map(|x| x.strip_prefix("icons=")).map_or(6, |n| n.parse().unwrap());
+    let icon = |i: usize| {
+        let c = [[60, 180, 90, 255], [220, 120, 40, 255], [70, 90, 235, 255], [200, 70, 170, 255]][i % 4];
+        let round = |k: usize| ((k % 32) as f32 - 15.5).hypot((k / 32) as f32 - 15.5) < 15.0;
+        Arc::new(Pixels { w: 32, h: 32, bgra: (0..32 * 32).flat_map(|k| if round(k) { c } else { [0; 4] }).collect() })
+    };
+    let icons = (0..n).map(|i| (i, icon(i))).collect();
+    let m = liquidows_control::Model {
+        wifi: Some(true),
+        network: "Home".into(),
+        bluetooth: Some(true),
+        device: "Headphones".into(),
+        icons,
+        saver: Some(true),
+        silent: Some(false),
+        song,
+        bright: Some((1, 0.588)),
+        volume: 0.82,
+        ..Default::default()
+    };
     // `from=x,y,w,h`: the block it comes out of, in pixels.
     let scale: f32 = a[2].parse().unwrap();
     let from = a.iter().find_map(|x| x.strip_prefix("from=")).map(|s| s.split(',').map(|n| n.parse::<f32>().unwrap() / scale).collect::<Vec<_>>());
