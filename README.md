@@ -61,7 +61,7 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory, half a minute after the Control Center was closed | 29 MB |
+| Private memory, half a minute after the Control Center was closed | 29–33 MB |
 | Watcher process that brings the taskbar back | 2 MB |
 | Opening the Control Center, first time | 0.32 s |
 | Opening it again | 0.09 s |
