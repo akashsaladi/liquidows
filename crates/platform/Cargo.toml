@@ -1,0 +1,13 @@
+[package]
+name = "liquidows-platform"
+description = "Everything the shell asks of Windows, one module per feature"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+liquidows-core.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+windows-collections.workspace = true

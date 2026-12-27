@@ -1,0 +1,9 @@
+Liquidows
+Copyright (c) 2026 akashsaladi
+
+Liquidows is a modified version of Smooth 0.6.0 (https://github.com/fursonek/smooth),
+Copyright (c) 2026 Smooth contributors, changed since December 2026.
+
+It is released under the GNU General Public License, version 3 (see LICENSE).
+crates/motion, crates/shapes and crates/compose are also available under MIT or
+Apache-2.0 (see the licence files in those folders).

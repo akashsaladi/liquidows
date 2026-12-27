@@ -1,0 +1,13 @@
+[package]
+name = "liquidows-core"
+description = "Configuration, layout and logic of the Liquidows shell, free of OS code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+liquidows-shapes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

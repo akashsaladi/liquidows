@@ -1,0 +1,14 @@
+[package]
+name = "liquidows-compose"
+description = "Glass, shadows, text and springs on the Windows compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+liquidows-shapes.workspace = true
+liquidows-motion.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+windows-numerics.workspace = true

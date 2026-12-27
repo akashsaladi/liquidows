@@ -1,0 +1,17 @@
+[package]
+name = "liquidows-control"
+description = "A control centre made of liquid glass"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+liquidows-core.workspace = true
+liquidows-platform.workspace = true
+windows.workspace = true
+windows-numerics.workspace = true
+
+[build-dependencies.windows]
+version = "=0.62.2"
+features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc"]
