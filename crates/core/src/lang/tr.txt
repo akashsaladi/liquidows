@@ -285,6 +285,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Ekrandaki konum
 Bottom = Alt
 Top = Üst
+Left = Sol
+Right = Sağ
 On every screen = Tüm ekranlarda göster
 Open apps = Açık uygulamalar
 On the bar of each screen = Her ekranın çubuğunda

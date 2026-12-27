@@ -282,6 +282,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Miejsce na ekranie
 Bottom = Dół
 Top = Góra
+Left = Po lewej
+Right = Po prawej
 On every screen = Na każdym ekranie
 Open apps = Otwarte aplikacje
 On the bar of each screen = Na pasku każdego ekranu

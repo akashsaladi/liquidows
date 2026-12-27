@@ -283,6 +283,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = Hely a képernyőn
 Bottom = Alul
 Top = Felül
+Left = Balra
+Right = Jobbra
 On every screen = Minden képernyőn
 Open apps = Nyitott alkalmazások
 On the bar of each screen = Minden képernyő sávján

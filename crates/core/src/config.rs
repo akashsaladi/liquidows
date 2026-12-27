@@ -15,7 +15,45 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where the bar is.
+    Edge { Bottom, Top, Left, Right }
+);
+impl Edge {
+    /// The bar stands upright.
+    pub fn upright(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+    /// It is where a screen ends, not where it begins.
+    pub fn far(self) -> bool {
+        matches!(self, Edge::Bottom | Edge::Right)
+    }
+    /// Of a point or a size, the part that runs along the bar.
+    pub fn along(self, (x, y): (f32, f32)) -> f32 {
+        if self.upright() {
+            y
+        } else {
+            x
+        }
+    }
+    /// The middle of its side, as a share of the screen or of anything that hangs on it.
+    pub fn anchor(self) -> (f32, f32) {
+        match self {
+            Edge::Bottom => (0.5, 1.0),
+            Edge::Top => (0.5, 0.0),
+            Edge::Left => (0.0, 0.5),
+            Edge::Right => (1.0, 0.5),
+        }
+    }
+    /// The corner next to it that the control centre and its pages open in.
+    pub fn corner(self) -> (f32, f32) {
+        match self {
+            Edge::Bottom | Edge::Right => (1.0, 1.0),
+            Edge::Top => (1.0, 0.0),
+            Edge::Left => (0.0, 1.0),
+        }
+    }
+}
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.

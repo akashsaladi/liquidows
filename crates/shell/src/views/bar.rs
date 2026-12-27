@@ -22,43 +22,94 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
-/// Lays things out from left to right. Without a painter it only measures.
+/// Lays things out from left to right, or from top to bottom in an upright bar. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
     sh: &'u Shared,
     c: Palette,
+    /// How far it has come.
     x: f32,
+    /// How much room there is across.
     h: f32,
+    upright: bool,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
-        let r = rect(self.x, 0.0, w, self.h);
+        let r = self.part(self.x, w);
         if let Some(ui) = &mut self.ui {
             f(ui, r);
         }
         self.x += w;
     }
+    /// So much of the island, from there on.
+    fn part(&self, from: f32, long: f32) -> Rect {
+        if self.upright {
+            rect(0.0, from, self.h, long)
+        } else {
+            rect(from, 0.0, long, self.h)
+        }
+    }
+    /// Things on top of each other need less between them than side by side.
     fn gap(&mut self, w: f32) {
-        self.x += w;
+        self.x += if self.upright { (w * 0.62).round() } else { w };
     }
     fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
     fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+        if self.upright {
+            return self.stacked(s, like, size, weight, col);
+        }
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
+    }
+    /// Between the two sides of an upright bar: in two lines if that helps, and smaller until it fits.
+    fn stacked(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+        let room = self.h - 5.0;
+        let wide = |s: &str, size: f32| self.sh.measure(s, size, weight, None).0;
+        let two = wide(s, size).max(wide(like, size)) > room && (s.contains(' ') || like.contains(' '));
+        let cut = |s: &str| -> Vec<String> {
+            // At the space next to the middle.
+            let mid = s.len() / 2;
+            match s.match_indices(' ').min_by_key(|(i, _)| i.abs_diff(mid)) {
+                Some((i, _)) if two => vec![s[..i].into(), s[i + 1..].into()],
+                _ => vec![s.into()],
+            }
+        };
+        let (lines, likes) = (cut(s), cut(like));
+        let widest = lines.iter().chain(&likes).map(|l| wide(l, size)).fold(1.0, f32::max);
+        let size = (size * (room / widest).min(1.0)).max(7.5);
+        let high = (size * 1.28).ceil();
+        for l in &lines {
+            self.add(high, |ui, r| ui.center(l, r, size, weight, col));
+        }
+        // A second line that is not there now would make the island jump when it comes.
+        self.x += high * likes.len().saturating_sub(lines.len()) as f32;
     }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
 }
 
+/// In an upright bar everything stands, but for a pill with something to say: that lies down, over the screen, until it is said.
+fn upright(st: &State, i: Island) -> bool {
+    st.cfg.bar.edge.upright() && !(i == Island::Pill && matches!(st.pill(), Pill::Volume | Pill::Toast | Pill::Shot | Pill::Code))
+}
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let up = upright(st, i);
+    let h = match i {
+        Island::Pill if up => PILL_H,
+        Island::Pill => pill_height(st),
+        _ => H,
+    };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, upright: up };
     island(&mut f, st, ctx, i);
-    (f.x.ceil(), h)
+    if up {
+        (h, f.x.ceil())
+    } else {
+        (f.x.ceil(), h)
+    }
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
@@ -67,11 +118,13 @@ pub fn pill_height(st: &State) -> f32 {
     }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
-    let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    let (st, ctx, c) = (ui.st, ui.ctx, ui.c);
+    let up = upright(st, i);
+    let h = if up { ui.p.area().w } else { ui.p.area().h };
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, a.w.min(a.h) / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -82,7 +135,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, upright: up }, st, ctx, i);
 }
 
 /// What an island says, in words.
@@ -244,7 +297,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     if pins.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let slots = ((st.cfg.bar.edge.along((ctx.w, ctx.h)) * 0.18 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
     for &i in &pins[..visible] {
@@ -264,6 +317,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
+        Island::Pill if f.upright => return standing(f, st),
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
@@ -276,7 +330,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 draw(f);
                 f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+                let r = f.part(from, f.x - from);
+                let r = if f.upright { r.inset(4.0, 0.0) } else { r.inset(0.0, 4.0) };
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
@@ -321,7 +376,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(10.0);
+    f.gap(if f.upright { 16.0 } else { 10.0 });
     match i {
         Island::Memory => {
             let s = &st.stats;
@@ -329,8 +384,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             gauge(f, v, g::MEMORY);
             f.gap(8.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            // Upright there is no room for both.
+            if !f.upright {
+                f.gap(6.0);
+                f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            }
         }
         Island::Cpu => {
             let v = st.stats.cpu;
@@ -338,12 +396,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             f.gap(8.0);
-            f.add(52.0, |ui, r| {
+            let up = f.upright;
+            f.add(if up { 18.0 } else { 52.0 }, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
                 while h.len() < 30 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                ui.p.chart(if up { r.inset(6.0, 1.0) } else { rect(r.x, 11.0, r.w, r.h - 22.0) }, &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
         }
         Island::Disk => {
@@ -354,8 +413,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     gauge(f, v, g::DISK);
                     f.gap(8.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
+                    if !f.upright {
+                        f.gap(5.0);
+                        f.text(tr("free"), 12.5, 400, c.dim);
+                    }
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
@@ -411,6 +472,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
             f.text(&today.to_string(), 13.0, 600, c.text);
+            if f.upright {
+                // The last days as a column would be longer than all the rest.
+                f.gap(12.0);
+                return;
+            }
             f.gap(5.0);
             f.text(tr("today"), 12.5, 400, c.dim);
             f.gap(9.0);
@@ -430,14 +496,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Wallpaper => {
             f.x = 5.0;
-            f.add(74.0, |ui, r| {
-                let r = r.inset(0.0, 5.0);
+            let up = f.upright;
+            f.add(if up { 50.0 } else { 74.0 }, |ui, r| {
+                let r = if up { r.inset(5.0, 0.0) } else { r.inset(0.0, 5.0) };
+                let q = r.w.min(r.h) / 2.0;
                 match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                    Some(b) => ui.p.image(b, r, q, 1.0),
+                    None => ui.p.fill(r, q, c.track),
                 }
             });
-            f.gap(5.0);
+            f.x += 5.0;
             return;
         }
         _ => {}
@@ -553,6 +621,64 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+}
+
+/// The pill in an upright bar, as long as it has nothing urgent: the sign of what is going on, and a time if there is one.
+fn standing(f: &mut Flow, st: &State) {
+    let c = f.c;
+    f.x = 8.0;
+    match st.pill() {
+        Pill::Agents => {
+            let waits = st.busy_agents().first().is_some_and(|a| a.phase.waits());
+            f.add(30.0, |ui, r| match st.t3() {
+                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(28.0, 28.0)),
+                None => ui.p.icon(g::CODE, r, 17.0, c.dim),
+            });
+            f.x += 5.0;
+            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, if waits { c.warn } else { c.accent }));
+        }
+        Pill::Media => {
+            let Some(t) = &st.track else { return };
+            f.add(30.0, |ui, r| {
+                let r = r.center(30.0, 30.0);
+                match &st.cover {
+                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                }
+            });
+            f.x += 8.0;
+            f.add(20.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+        }
+        Pill::Timer => {
+            let Some(t) = &st.timer else { return };
+            let left = t.left().as_secs_f32();
+            f.add(30.0, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 13.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
+                ui.p.icon(
+                    if t.paused.is_some() {
+                        g::PAUSE
+                    } else if t.focus {
+                        g::FOCUS
+                    } else {
+                        g::TIMER
+                    },
+                    r,
+                    11.0,
+                    c.dim,
+                );
+            });
+            f.x += 4.0;
+            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 13.0, 600, c.text);
+        }
+        Pill::Next(start, _) => {
+            let min = ((start - st.now + 59) / 60).max(0);
+            f.add(26.0, |ui, r| ui.p.icon(g::CALENDAR, r, 17.0, c.accent));
+            f.x += 3.0;
+            f.sized(&format!("{min} {}", tr("min")), &format!("88 {}", tr("min")), 12.5, 600, c.text);
+        }
+        _ => f.add(30.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 4.5, c.accent)),
+    }
+    f.x += 8.0;
 }
 
 fn pill(f: &mut Flow, st: &State) {

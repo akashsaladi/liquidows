@@ -285,6 +285,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 Place on the screen = 屏幕位置
 Bottom = 底部
 Top = 顶部
+Left = 左侧
+Right = 右侧
 On every screen = 在所有显示器上显示
 Open apps = 已打开的应用
 On the bar of each screen = 在各屏幕的栏上显示

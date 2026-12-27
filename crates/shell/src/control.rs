@@ -6,23 +6,30 @@ use crate::state::*;
 use liquidows_control as control;
 use liquidows_core::config::{Edge, Island};
 use liquidows_platform::power::Mode;
-use liquidows_platform::{audio, media, net, power, tray};
+use liquidows_platform::{audio, media, net, power, tray, wins};
 use std::rc::Rc;
 
 impl App {
     /// Where it opens on that screen.
     pub fn control_place(&self, s: &Overlay) -> control::Place {
         let (m, scale) = (&s.m, s.scale);
-        // In the right corner next to the bar, wherever that is. The size follows the screen only, not how big the bar is set to be.
-        let low = self.st.cfg.bar.edge == Edge::Bottom;
-        let bar = (s.bar_reach(low) * scale) as i32;
-        let (top, bottom) = if low { (m.y, m.y + m.h - bar) } else { (m.y + bar, m.y + m.h) };
-        // It runs out of the block that was clicked and back into it.
-        let from = s.island(Island::Status).or_else(|| s.island(Island::Pill)).map(|r| {
+        // In the corner next to the bar, wherever that is. The size follows the screen only, not how big the bar is set to be.
+        let edge = self.st.cfg.bar.edge;
+        let bar = (s.bar_reach(edge) * scale) as i32;
+        let mut free = [m.x, m.y, m.x + m.w, m.y + m.h];
+        match edge {
+            Edge::Bottom => free[3] -= bar,
+            Edge::Top => free[1] += bar,
+            Edge::Left => free[0] += bar,
+            Edge::Right => free[2] -= bar,
+        }
+        let (x, y) = edge.corner();
+        // It runs out of the block that was clicked and back into it. A panel that is open there has closed by then.
+        let from = s.at_rest(&self.st, Island::Status).or_else(|| s.at_rest(&self.st, Island::Pill)).map(|r| {
             let px = |v: f32, o: i32| o + (v * scale).round() as i32;
             [px(r.x, m.x), px(r.y, m.y), px(r.right(), m.x), px(r.bottom(), m.y)]
         });
-        control::Place { right: m.x + m.w, top, bottom, low, scale: m.scale, from }
+        control::Place { free, left: x == 0.0, low: y == 1.0, scale: m.scale, from }
     }
     /// Somebody is about to open it: have the window and the graphics card ready.
     pub fn warm_control(&self, n: usize) {
@@ -33,6 +40,9 @@ impl App {
         let Some(s) = self.screen(monitor).or(self.screens.first()) else { return };
         let (place, id) = (self.control_place(s), s.m.id);
         self.st.monitor = id;
+        // A panel of ours that is open has taken it from somebody else.
+        let front = wins::foreground();
+        let before = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
         if !control::shown() {
             self.close(false);
             // A bar that hides comes out for it, so there is a block to come out of. It leaves again once this is closed.
@@ -48,7 +58,7 @@ impl App {
             let _ = self.to.light.send(power::Cmd::Refresh);
             self.feed_control();
         }
-        control::toggle(place, self.link.post(Msg::Control));
+        control::toggle(place, before, self.link.post(Msg::Control));
     }
 
     pub fn feed_control(&self) {

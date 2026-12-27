@@ -6,7 +6,7 @@ use crate::{layout, views};
 use liquidows_compose::{Bitmap, Gfx, Painter};
 use liquidows_core::agents::{Agent, Phase};
 use liquidows_core::color::{rgb, Color, Palette};
-use liquidows_core::config::{Agents, Config, Island};
+use liquidows_core::config::{Agents, Config, Edge, Island};
 use liquidows_core::date::Date;
 use liquidows_core::edit::TextBox;
 use liquidows_core::feeds::{Sky, Town, Weather};
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light|black] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light|black] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -40,6 +40,12 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(liquidows_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        st.cfg.bar.edge = match val("edge") {
+            Some("top") => Edge::Top,
+            Some("left") => Edge::Left,
+            Some("right") => Edge::Right,
+            _ => Edge::Bottom,
+        };
         if has("black") {
             st.pal = Palette::black(st.accent, st.cfg.look.tint);
         }
@@ -398,7 +404,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&what, r), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -493,6 +499,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
+        None if st.cfg.bar.edge.upright() => (130.0, 1080.0),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
@@ -509,15 +516,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
-                    let r = r.offset(0.0, h - ctx.h);
+                    let (x, y) = if st.cfg.bar.edge.far() { (w - ctx.w, h - ctx.h) } else { (0.0, 0.0) };
+                    let r = if st.cfg.bar.edge.upright() { r.offset(x, 0.0) } else { r.offset(0.0, y) };
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    glass(p, st, r, views::radius(&what, r));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, r, views::radius(x, r));
                 view(p, st, ctx, x, r);
             }
         }

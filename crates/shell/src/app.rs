@@ -363,6 +363,10 @@ impl App {
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
+        // Or Start would open without them and jump to its full size a moment later.
+        if a.st.cfg.search.recent {
+            jobs::recent(&a.link);
+        }
         a.wallpaper();
         a.power();
         let now = Instant::now();
@@ -461,7 +465,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        if dirty & (topic::SOUND | topic::NET | topic::MEDIA | topic::TIMER | topic::VIEW | topic::POWER | topic::TRAY) != 0 && liquidows_control::shown() {
+        if dirty & (topic::SOUND | topic::NET | topic::MEDIA | topic::TIMER | topic::VIEW | topic::POWER | topic::TRAY) != 0 && liquidows_control::alive() {
             self.feed_control();
         }
         let mut failed = false;
@@ -1305,6 +1309,7 @@ impl App {
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
+        liquidows_control::forget();
         self.gfx.recover();
         if self.build().is_ok() {
             if self.failed >= GIVE_BACK {
@@ -1585,12 +1590,17 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
+        (util::monitor_at(x, y) == s.m.id).then_some(match self.st.cfg.bar.edge {
+            Edge::Bottom => s.m.y + s.m.h - 1 - y,
+            Edge::Top => y - s.m.y,
+            Edge::Left => x - s.m.x,
+            Edge::Right => s.m.x + s.m.w - 1 - x,
+        })
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
+        (util::monitor_at(x, y) == s.m.id).then(|| self.st.cfg.bar.edge.along(s.point(x - s.m.x, y - s.m.y)))
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
@@ -1698,6 +1708,7 @@ impl App {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
+                    let front = liquidows_control::beyond(front);
                     if !self.screens.iter().any(|s| s.input == front) {
                         self.before = front;
                     }
@@ -1825,7 +1836,7 @@ impl App {
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 if wins::foreground() != h {
-                    self.before = wins::foreground();
+                    self.before = liquidows_control::beyond(wins::foreground());
                     win::focus(h);
                 }
             }
