@@ -12,8 +12,19 @@ What is under a version here becomes the text of its release, and what the progr
 - Bluetooth is switched with one click on its icon, and its name opens the devices, as with Wi-Fi. A click on the music opens the player.
 - The Control Center shows the icons of programs in the background and how many there are. A click uses one, a right click opens its menu.
 - Buttons to mute the microphone and to save power, and everything else quick settings had. There is one Control Center and nothing behind it.
-- A Black theme you can see through, next to Dark, Light and Like Windows.
+- The bar can stand on the left and on the right too, with everything in it upright.
+- A fifth place called Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it.
+- A Glass theme as clear as the Control Center, and a Black one you can see through, next to Dark, Light and Like Windows.
 - A palette of greens and blues, and a new logo.
+
+### Fixed
+
+- The keyboard goes back to where you were writing when a page of the Control Center is closed, and at once when the Control Center is.
+- A double click on a tile counts once.
+- The glass is right on screens that stand on their side, and moves at the right speed on each screen.
+- Start opens at its full size, with the recent files already in it.
+- A program without an icon of its own shows that of its window again.
+- The Control Center has the right size and place while another panel is open, and leaves when a screen is unplugged.
 
 ### Better
 

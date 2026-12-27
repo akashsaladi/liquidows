@@ -21,6 +21,9 @@
 <img src="docs/images/home-black.png" width="29%" alt="Home panel in the Black theme">&nbsp;&nbsp;
 <img src="docs/images/start-black.png" width="33%" alt="Start in the Black theme">
 
+<br><br>
+<img src="docs/images/setup.png" width="92%" alt="The Setup: dock at the bottom, pill in the middle at the top, the rest in the corners">
+
 </div>
 
 ---
@@ -49,7 +52,8 @@ no browser engine and no account, and the taskbar comes back when you quit it.
 - **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, music, focus, background programs, brightness, volume, microphone, screenshots, power and more. It pours out of the block you click and flows back into it.
 - **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
-- **Themes:** Black, Dark, Light, or the same as Windows, in 16 languages.
+- **Any side:** the bar can be at the bottom, top, left or right, or taken apart as a *Setup*: a dock below, the pill in the middle above, the rest in the corners.
+- **Themes:** Glass, Black, Dark, Light, or the same as Windows, in 16 languages.
 
 > **State:** early. So far it has been tried on one laptop only. `liquidows --try` starts it next to the normal taskbar and changes nothing.
 
@@ -145,8 +149,11 @@ Nothing is hidden and no keys are taken. Start it without `--try` when you want 
 
 ```toml
 [look]
-theme = "black"   # black, dark, light or auto
+theme = "glass"   # glass, black, dark, light or auto
 tint = 0.34       # lower is clearer
+
+[bar]
+edge = "setup"    # bottom, top, left, right or setup
 ```
 
 ---

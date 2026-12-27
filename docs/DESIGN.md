@@ -199,6 +199,14 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 
+### Which side
+
+`Edge` says where the bar is, and nothing else may assume that it lies. `along` picks the coordinate that runs along the bar, `far` says whether the
+edge is where the screen ends, `upright` whether the bar stands. `layout::islands` makes one row along the bar and turns it in the end; `Flow` in
+`views/bar.rs` lays an island out in the same direction. A pill that has something to say lies down even in an upright bar, because words have to be read.
+
+`Setup` has two edges. `Edge::of` says which one an island is at, `both` lists them, and `layout::near` finds the one that a panel belongs to.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle
