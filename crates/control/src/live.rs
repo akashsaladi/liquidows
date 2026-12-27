@@ -228,12 +228,12 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
         }
         // While something moves the glass keeps the picture it has: reading the screen again would hold up the next one.
         let moving = shown && !jelly.still();
-        let changed = !moving && look(s, &mut dup, &mut last, 40)?;
+        let changed = (!moving || last == 0) && look(s, &mut dup, &mut last, if moving { 0 } else { 40 })?;
         // Without a picture of the screen, after a while, it comes anyway.
         let first = !shown && (changed || began.elapsed() > Duration::from_millis(600));
         if first || (shown && (lay || changed || moving)) {
             unsafe { WaitForSingleObjectEx(s.ready, 100, false) };
-            if first {
+            if first && changed {
                 // Windows makes every picture of the screen twice while somebody reads it and this window is left out. Not now.
                 dup = None;
             }
@@ -287,7 +287,9 @@ fn look(s: &Stage, dup: &mut Option<IDXGIOutputDuplication>, last: &mut u64, wai
         let (left, top) = (on.left - area.left + x, on.top - area.top + y);
         let here = RECT { left, top, right: left + w as i32, bottom: top + h as i32 };
         let mut changed = false;
-        if let (true, Some(r)) = (*last == 0 || (info.LastPresentTime != 0 && touched(d, &info, here)), &res) {
+        // What comes first after the start is empty: nothing has been shown yet, and glass over that would be black.
+        let real = info.LastPresentTime != 0;
+        if let (true, Some(r)) = (real && (*last == 0 || touched(d, &info, here)), &res) {
             s.g.take(&r.cast()?, on, area);
             let sum = s.g.sum()?;
             changed = sum != *last;
