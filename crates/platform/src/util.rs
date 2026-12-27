@@ -276,6 +276,17 @@ pub fn foreground(w: HWND) {
     }
 }
 
+/// Do this only while neither the processor nor the disk has anything better to do. For threads of their own.
+pub fn in_background<T>(f: impl FnOnce() -> T) -> T {
+    unsafe {
+        let on = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN).is_ok();
+        let r = f();
+        if on {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+        }
+        r
+    }
+}
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

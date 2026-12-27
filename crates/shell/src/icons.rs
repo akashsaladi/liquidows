@@ -1,7 +1,10 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
+use liquidows_core::kept::{Icons, Kept};
 use liquidows_platform::image::Pixels;
-use liquidows_platform::{apps, image, wins};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use liquidows_platform::{apps, image, util, wins};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Pixels of an app icon; depends on how fine the screens are.
 pub static SIZE: AtomicI32 = AtomicI32::new(64);
@@ -11,6 +14,71 @@ pub const FACE: &str = "face:";
 
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
+
+/// What was fetched before, also by an earlier run.
+static KEPT: Mutex<Option<Icons>> = Mutex::new(None);
+/// After so many days an icon is fetched again, in case the program has a new one.
+const FRESH: u32 = 7;
+
+fn kept() -> MutexGuard<'static, Option<Icons>> {
+    KEPT.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn today() -> u32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| (d.as_secs() / 86_400) as u32)
+}
+pub fn open_kept(path: &std::path::Path) {
+    *kept() = Icons::open(path).ok();
+}
+/// At once, if it was fetched before.
+pub fn recall(key: &str) -> Option<Pixels> {
+    kept().as_mut()?.get(key, SIZE.load(Relaxed) as u32).map(|k| Pixels { w: k.w, h: k.h, bgra: k.bgra })
+}
+/// The icon of an app, straight from Windows, and kept for the next time.
+fn fetch(key: &str, idle: bool) -> Option<Pixels> {
+    let px = SIZE.load(Relaxed);
+    let ask = || apps::icon(key, px).or_else(|| apps::sender_icon(key));
+    // Not for longer than that: whoever waits for the file would have to wait for an idle moment too.
+    let p = if idle { util::in_background(ask) } else { ask() }?;
+    // Documents have the icon of their kind; there may be any number of them.
+    let document = key.contains(":\\") && ![".exe", ".lnk"].iter().any(|e| key.to_lowercase().ends_with(e));
+    if let Some(i) = kept().as_mut().filter(|_| !document) {
+        let _ = i.put(key, px as u32, &Kept { w: p.w, h: p.h, bgra: p.bgra.clone(), day: today() });
+    }
+    Some(p)
+}
+/// Fetch the icons of all apps before anybody asks, one by one and only while the computer has nothing better to do.
+/// `changed` are those of programs that are not what they were; `tell` hears about icons that are new.
+pub fn ahead(keys: Vec<String>, changed: Vec<String>, tell: impl Fn(String, Pixels) + Send + 'static) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    static CHANGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let news = || CHANGED.lock().unwrap_or_else(|e| e.into_inner());
+    news().extend(changed);
+    if BUSY.swap(true, Relaxed) {
+        return;
+    }
+    util::thread("icons ahead", move || {
+        {
+            for k in keys {
+                let px = SIZE.load(Relaxed) as u32;
+                let day = kept().as_ref().and_then(|i| i.day(&k, px));
+                let new = news().contains(&k);
+                if day.is_some_and(|d| today().saturating_sub(d) < FRESH) && !new {
+                    continue;
+                }
+                news().retain(|c| *c != k);
+                let old = day.and_then(|_| recall(&k));
+                let now = fetch(&k, true);
+                if let (Some(old), Some(now)) = (old, now) {
+                    if old.bgra != now.bgra {
+                        tell(k, now);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        BUSY.store(false, Relaxed);
+    });
+}
 
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
@@ -36,5 +104,5 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     }
     // Without an icon in the program Windows would only give a blank one.
     let own = window.filter(|_| ext == "exe" && !apps::has_icon(key)).and_then(wins::icon);
-    own.or_else(|| apps::icon(key, SIZE.load(Relaxed))).or_else(|| apps::sender_icon(key))
+    own.or_else(|| fetch(key, false))
 }

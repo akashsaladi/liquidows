@@ -259,6 +259,7 @@ impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         bring_settings();
+        crate::icons::open_kept(&file("icons.bin"));
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
         win::register()?;
@@ -269,6 +270,8 @@ impl App {
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
+        // As they were the last time, until Windows has told us; that takes seconds.
+        st.apps = store::load(&file("apps.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
@@ -458,7 +461,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        if dirty & (topic::SOUND | topic::NET | topic::MEDIA | topic::TIMER | topic::VIEW) != 0 && liquidows_control::shown() {
+        if dirty & (topic::SOUND | topic::NET | topic::MEDIA | topic::TIMER | topic::VIEW | topic::POWER | topic::TRAY) != 0 && liquidows_control::shown() {
             self.feed_control();
         }
         let mut failed = false;
@@ -1047,8 +1050,14 @@ impl App {
                 self.dirty |= topic::ICONS;
             }
             Msg::Apps(v) => {
+                let changed: Vec<String> = v.iter().filter(|a| st.apps.iter().any(|b| a.id == b.id && (&a.target, &a.place) != (&b.target, &b.place))).map(|a| a.id.clone()).collect();
+                let link = self.link.clone();
+                crate::icons::ahead(v.iter().map(|a| a.id.clone()).collect(), changed, move |k, p| link.send(Msg::Icon(k, Some(p))));
                 if st.apps == v {
                     return;
+                }
+                if let Err(e) = store::save(&file("apps.json"), &v) {
+                    eprintln!("apps.json: {e}");
                 }
                 let gone: Vec<String> = st.apps.iter().map(|a| a.id.clone()).filter(|id| !v.iter().any(|a| a.id == *id)).collect();
                 if !gone.is_empty() {

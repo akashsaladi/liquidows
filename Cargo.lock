@@ -76,6 +76,7 @@ name = "liquidows-platform"
 version = "0.6.0"
 dependencies = [
  "liquidows-core",
+ "serde",
  "windows",
  "windows-collections",
  "windows-core",

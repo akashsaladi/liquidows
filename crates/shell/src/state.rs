@@ -541,14 +541,16 @@ impl State {
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
-        let icons = self.icons.borrow();
-        match icons.get(key) {
-            Some(i) => i.clone(),
-            None => {
-                self.wanted.borrow_mut().insert(key.to_string());
-                None
-            }
+        if let Some(i) = self.icons.borrow().get(key) {
+            return i.clone();
         }
+        if let Some(p) = crate::icons::recall(key) {
+            let b = Bitmap::new(p.w, p.h, p.bgra);
+            self.icons.borrow_mut().insert(key.to_string(), Some(b.clone()));
+            return Some(b);
+        }
+        self.wanted.borrow_mut().insert(key.to_string());
+        None
     }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
