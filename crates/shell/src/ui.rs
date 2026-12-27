@@ -38,7 +38,6 @@ pub mod g {
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
-    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -56,7 +55,6 @@ pub mod g {
     pub const MEMORY: char = '\u{EEA0}';
     pub const DISK: char = '\u{EDA2}';
     pub const NETWORK: char = '\u{E968}';
-    pub const HEADPHONES: char = '\u{E7F6}';
     pub const SPEAKER: char = '\u{E7F5}';
     pub const KEYBOARD: char = '\u{E765}';
     pub const PERSON: char = '\u{E77B}';
@@ -68,7 +66,6 @@ pub mod g {
     pub const PICTURE: char = '\u{E8B9}';
     pub const TEXT: char = '\u{E8D2}';
     pub const MORE: char = '\u{E712}';
-    pub const LEAF: char = '\u{EC0A}';
     pub const SPEED: char = '\u{EC4A}';
     pub const CODE: char = '\u{E943}';
     pub const HOME: char = '\u{E80F}';
@@ -82,7 +79,6 @@ pub mod g {
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
     pub const PICKER: char = '\u{EF3C}';
-    pub const ACCESS: char = '\u{E776}';
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';

@@ -41,6 +41,8 @@ pub struct Painter {
     bold: IDWriteTextFormat,
     thin: IDWriteTextFormat,
     link: IDWriteTextFormat,
+    /// Signs of Windows, large and small.
+    signs: [IDWriteTextFormat; 2],
 }
 
 fn v(x: f32, y: f32) -> Vector2 {
@@ -80,7 +82,15 @@ impl Painter {
             };
             let link = font(17.2, DWRITE_FONT_WEIGHT_NORMAL)?;
             link.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            Ok(Painter { bold: font(18.3, DWRITE_FONT_WEIGHT_SEMI_BOLD)?, thin: font(16.4, DWRITE_FONT_WEIGHT_NORMAL)?, link, f, to, ink, pen })
+            let icons = [w!("Segoe Fluent Icons")].into_iter().find(has).unwrap_or(w!("Segoe MDL2 Assets"));
+            let sign = |size| -> Result<IDWriteTextFormat> {
+                let t = write.CreateTextFormat(icons, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))?;
+                t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                t.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                Ok(t)
+            };
+            let signs = [sign(36.0)?, sign(23.0)?];
+            Ok(Painter { signs, bold: font(18.3, DWRITE_FONT_WEIGHT_SEMI_BOLD)?, thin: font(16.4, DWRITE_FONT_WEIGHT_NORMAL)?, link, f, to, ink, pen })
         }
     }
 
@@ -97,6 +107,12 @@ impl Painter {
         self.dip(i);
         let s: Vec<u16> = s.encode_utf16().collect();
         unsafe { self.to.DrawText(&s, f, &area(x, y - 14.9, w, 28.0), &self.ink, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL) }
+    }
+    /// A sign of Windows with its middle there.
+    fn sign(&self, s: char, small: bool, (x, y): (f32, f32), i: Ink) {
+        self.dip(i);
+        let mut b = [0; 2];
+        unsafe { self.to.DrawText(s.encode_utf16(&mut b), &self.signs[small as usize], &area(x - 30.0, y - 30.0, 60.0, 60.0), &self.ink, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL) }
     }
     /// Words too long for their place fade out at its end.
     fn fading(&self, s: &str, f: &IDWriteTextFormat, x: f32, y: f32, w: f32, i: Ink) {
@@ -325,7 +341,25 @@ impl Painter {
                     self.fill(mid, White(1.0), &[Round(-12.8, -7.8, 25.6, 17.6, 3.2), Disc(0.0, 1.0, 5.7), Disc(8.6, -3.8, 1.2)])?;
                     self.fill(mid, White(1.0), &[Disc(0.0, 1.0, 3.7), Line(&[(-7.0, -7.7), (-4.2, -10.9), (4.2, -10.9), (7.0, -7.7)], true)])?;
                 }
-                Settings => self.text(tr("Quick settings"), &self.link, x, y + 16.4, r.w, White(0.42)),
+                Quiet => self.sign('\u{EA8F}', false, mid, on),
+                Picker => self.sign('\u{EF3C}', false, mid, on),
+                Night => self.sign('\u{F08C}', false, mid, on),
+                Cast => self.sign('\u{EC15}', false, mid, on),
+                Tile::Base => {
+                    if let Some((s, words)) = &m.battery {
+                        self.sign(*s, true, (x + 36.0, mid.1), White(1.0));
+                        self.fading(words, &self.thin, x + 58.0, mid.1, 146.0, White(0.6));
+                    }
+                    for (f, at) in FEET {
+                        let s = match f {
+                            Foot::Access => '\u{E776}',
+                            Foot::Lock => '\u{E72E}',
+                            Foot::Settings => '\u{E713}',
+                            _ => '\u{E7E8}',
+                        };
+                        self.sign(s, true, (x + at, mid.1), White(1.0));
+                    }
+                }
             }
         }
         unsafe { self.to.EndDraw(None, None) }

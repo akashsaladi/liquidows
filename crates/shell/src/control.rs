@@ -56,7 +56,12 @@ impl App {
         let song = st.track.as_ref().map(|t| control::Song { title: t.title.clone(), artist: t.artist.clone(), cover: st.cover.as_ref().map(|c| c.0.clone()), playing: t.playing });
         let device = st.net.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
         let icons = st.tray.iter().enumerate().filter(|(_, i)| i.available()).filter_map(|(n, i)| Some((n, i.image.clone()?))).collect();
+        let battery = st.battery.as_ref().map(|b| {
+            let left = b.minutes.map(|m| format!(" · {}", liquidows_core::i18n::span(m as i64 * 60))).unwrap_or_default();
+            (crate::views::bar::battery_glyph(b), liquidows_core::i18n::percent(b.percent) + &left)
+        });
         control::set(|m| {
+            (m.quiet, m.battery) = (st.cfg.alerts.do_not_disturb, battery);
             (m.wifi, m.bluetooth, m.device, m.icons) = (st.net.wifi, st.net.bluetooth, device, icons);
             (m.silent, m.saver) = (st.sound.mic, st.mode.map(|m| m == Mode::Efficiency));
             m.network.clone_from(&st.net.name);
@@ -68,7 +73,7 @@ impl App {
     }
 
     pub fn controlled(&mut self, a: control::Act) {
-        use control::{Act as C, Tile};
+        use control::{Act as C, Foot, Tile};
         let quick = |q| Act::Open(What::Quick(q));
         let url = |u: &str| Act::Url(u.into());
         let act = match a {
@@ -92,6 +97,17 @@ impl App {
             C::Devices => url("ms-settings:bluetooth"),
             C::Icon(i) => return self.background(i, tray::Click::Left),
             C::IconMenu(i) => return self.background(i, tray::Click::Right),
+            C::Foot(f) => match f {
+                Foot::Battery => quick(Quick::Power),
+                Foot::Access => url("ms-settings:easeofaccess"),
+                Foot::Lock => Act::Session(Session::Lock),
+                Foot::Settings => Act::Open(What::Settings(Page::General)),
+                // Behind a menu, so that no single click turns the computer off.
+                Foot::Power => {
+                    let at = self.at_block();
+                    return self.act(Act::Open(What::Menu(Menu::Power)), at);
+                }
+            },
             C::Tile(t) => match t {
                 Tile::Wifi if self.st.net.wifi.is_some() => quick(Quick::Wifi),
                 Tile::Wifi => url("ms-settings:network"),
@@ -119,8 +135,12 @@ impl App {
                     Act::Set(Rc::new(move |c| c.look.flip(dark)))
                 }
                 Tile::Screenshot => url("ms-screenclip:"),
-                Tile::Background | Tile::Settings => quick(Quick::Main),
-                Tile::Brightness | Tile::Volume => return,
+                Tile::Background => quick(Quick::Tray),
+                Tile::Quiet => Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true)),
+                Tile::Picker => Act::ColorPicker,
+                Tile::Night => url("ms-settings:nightlight"),
+                Tile::Cast => url("ms-settings-connectabledevices:devicediscovery"),
+                Tile::Base | Tile::Brightness | Tile::Volume => return,
             },
             C::Nothing | C::Outside => return,
         };
@@ -129,8 +149,12 @@ impl App {
     }
     /// A click on an icon of the notification area. What the program opens belongs to the block the glass goes back into.
     fn background(&mut self, i: usize, c: tray::Click) {
+        let at = self.at_block();
+        self.tray_icon(i, at, c);
+    }
+    fn at_block(&self) -> crate::acts::At {
         let monitor = self.st.monitor;
         let block = self.screen(monitor).and_then(|s| s.island(Island::Status).or_else(|| s.island(Island::Pill))).unwrap_or_default();
-        self.tray_icon(i, crate::acts::At { monitor, from: block, x: block.cx(), y: block.cy(), ..self.keyboard() }, c);
+        crate::acts::At { monitor, from: block, x: block.cx(), y: block.cy(), ..self.keyboard() }
     }
 }

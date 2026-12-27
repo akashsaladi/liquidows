@@ -1020,7 +1020,7 @@ mod tests {
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
-            for q in [Quick::Main, Quick::Wifi, Quick::Sound] {
+            for q in [Quick::Tray, Quick::Wifi, Quick::Sound] {
                 assert_eq!(grows_from(&st, &What::Quick(q)), None);
                 assert!(in_the_corner(&What::Quick(q)));
             }

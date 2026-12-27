@@ -205,8 +205,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
-        "quick" => What::Quick(Quick::Main),
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -234,7 +233,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.code = None;
                     return Some(vec![]);
                 }
-                "tray-quick" => What::Quick(Quick::Main),
                 _ => What::Quick(Quick::Tray),
             }
         }
@@ -243,13 +241,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Wifi)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
-        "mixer" | "mixer-empty" => {
-            st.mixer = true;
-            if name == "mixer-empty" {
-                st.sound.sessions.clear();
-            }
-            What::Quick(Quick::Main)
-        }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,

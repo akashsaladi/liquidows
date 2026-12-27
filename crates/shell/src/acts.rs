@@ -52,7 +52,7 @@ impl App {
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
-            Act::Toggle(What::Quick(Quick::Main)) => self.control(at.monitor),
+            Act::Control => self.control(at.monitor),
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
@@ -302,11 +302,6 @@ impl App {
             Act::Output(id) => {
                 self.st.sound.device.clone_from(&id);
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
-                self.dirty |= topic::SOUND;
-            }
-            Act::Mixer => {
-                self.st.mixer ^= true;
-                let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
                 self.dirty |= topic::SOUND;
             }
             Act::Mute => {

@@ -8,7 +8,7 @@ pub const UNIT: f32 = 0.7;
 /// Room around the tiles for their shadows.
 pub const ROOM: f32 = 30.0;
 pub const WIDE: f32 = 422.0 + ROOM * 2.0;
-pub const HIGH: f32 = 700.0 + ROOM * 2.0;
+pub const HIGH: f32 = 826.0 + ROOM * 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tile {
@@ -24,7 +24,21 @@ pub enum Tile {
     Microphone,
     Saver,
     Screenshot,
+    Quiet,
+    Picker,
+    Night,
+    Cast,
+    /// Battery, accessibility, lock, settings and power in one row.
+    Base,
+}
+/// The parts of the lowest tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Foot {
+    Battery,
+    Access,
+    Lock,
     Settings,
+    Power,
 }
 use Tile::*;
 
@@ -42,7 +56,7 @@ impl Rect {
 }
 
 /// Where the tiles are and how round, measured from the corner of the first one.
-pub const TILES: [(Tile, Rect, f32); 12] = {
+pub const TILES: [(Tile, Rect, f32); 16] = {
     const fn t(k: Tile, x: f32, y: f32, w: f32, h: f32, r: f32) -> (Tile, Rect, f32) {
         (k, Rect { x, y, w, h }, r)
     }
@@ -54,11 +68,15 @@ pub const TILES: [(Tile, Rect, f32); 12] = {
         t(Background, 220.0, 220.0, 202.0, 92.0, 46.0),
         t(Brightness, 0.0, 330.0, 422.0, 92.0, 38.0),
         t(Volume, 0.0, 440.0, 422.0, 92.0, 38.0),
-        t(Dark, 0.0, 550.0, 92.0, 92.0, 46.0),
-        t(Microphone, 110.0, 550.0, 92.0, 92.0, 46.0),
-        t(Saver, 220.0, 550.0, 92.0, 92.0, 46.0),
-        t(Screenshot, 330.0, 550.0, 92.0, 92.0, 46.0),
-        t(Settings, 142.0, 666.0, 138.0, 34.0, 17.0),
+        t(Quiet, 0.0, 550.0, 92.0, 92.0, 46.0),
+        t(Dark, 110.0, 550.0, 92.0, 92.0, 46.0),
+        t(Microphone, 220.0, 550.0, 92.0, 92.0, 46.0),
+        t(Saver, 330.0, 550.0, 92.0, 92.0, 46.0),
+        t(Screenshot, 0.0, 660.0, 92.0, 92.0, 46.0),
+        t(Picker, 110.0, 660.0, 92.0, 92.0, 46.0),
+        t(Night, 220.0, 660.0, 92.0, 92.0, 46.0),
+        t(Cast, 330.0, 660.0, 92.0, 92.0, 46.0),
+        t(Base, 0.0, 770.0, 422.0, 56.0, 28.0),
     ]
 };
 /// Where the sliders run: from, and how long.
@@ -67,6 +85,8 @@ pub const VOLUME_BAR: (f32, f32) = (51.0, 266.0);
 /// Icons side by side on the tile for the background: how many, the middle of the first, from one to the next.
 pub const SLOTS: usize = 4;
 pub const SLOT: (f32, f32) = (44.0, 38.0);
+/// The buttons on the lowest tile and their middles.
+pub const FEET: [(Foot, f32); 4] = [(Foot::Access, 238.0), (Foot::Lock, 288.0), (Foot::Settings, 338.0), (Foot::Power, 388.0)];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
@@ -76,6 +96,7 @@ pub enum Act {
     /// An icon of the notification area, and the menu it has.
     Icon(usize),
     IconMenu(usize),
+    Foot(Foot),
     Prev,
     Play,
     Next,
@@ -109,6 +130,10 @@ pub struct Model {
     /// Whether the microphone is switched off, and whether power is saved.
     pub silent: Option<bool>,
     pub saver: Option<bool>,
+    /// No notifications for now.
+    pub quiet: bool,
+    /// The sign for the battery and what there is to say about it.
+    pub battery: Option<(char, String)>,
     pub song: Option<Song>,
     /// The screen it belongs to, and how bright that is.
     pub bright: Option<(isize, f32)>,
@@ -127,6 +152,7 @@ impl Model {
         match t {
             Microphone => self.silent == Some(true),
             Saver => self.saver == Some(true),
+            Quiet => self.quiet,
             _ => false,
         }
     }
@@ -162,6 +188,11 @@ impl Model {
             Volume if y > 38.0 && x > 362.0 => Act::SoundDevice,
             Volume if y > 38.0 => Act::Slide(*t, slid(VOLUME_BAR, x)),
             Brightness | Volume => Act::Nothing,
+            Tile::Base => match FEET.iter().find(|f| (x - f.1).abs() < 25.0) {
+                Some(f) => Act::Foot(f.0),
+                None if x < 200.0 => Act::Foot(Foot::Battery),
+                None => Act::Nothing,
+            },
             _ => Act::Tile(*t),
         }
     }
@@ -188,7 +219,7 @@ mod tests {
     fn tiles_do_not_overlap_and_fit() {
         for (i, a) in TILES.iter().enumerate() {
             let r = a.1;
-            assert!(r.x >= 0.0 && r.x + r.w <= 422.0 && r.y + r.h <= 700.0);
+            assert!(r.x >= 0.0 && r.x + r.w <= 422.0 && r.y + r.h <= 826.0);
             assert!(a.2 * 2.0 <= r.w.min(r.h), "{:?} is rounder than it is big", a.0);
             for b in &TILES[i + 1..] {
                 let s = b.1;
@@ -223,6 +254,12 @@ mod tests {
         assert_eq!(row(&with(4)), [Act::Icon(0), Act::Icon(2), Act::Icon(4), Act::Icon(6)]);
         assert_eq!(row(&with(9)), [Act::Icon(0), Act::Icon(2), Act::Icon(4), all], "the last place says how many more there are");
         assert_eq!((at(&with(4), 222.0, 256.0), at(&with(4), 300.0, 290.0)), (all, all));
+    }
+    #[test]
+    fn the_lowest_tile_has_parts() {
+        let m = Model::default();
+        assert_eq!([60.0, 238.0, 288.0, 338.0, 388.0].map(|x| at(&m, x, 798.0)), [Foot::Battery, Foot::Access, Foot::Lock, Foot::Settings, Foot::Power].map(Act::Foot));
+        assert_eq!(at(&m, 208.0, 798.0), Act::Nothing);
     }
     #[test]
     fn sliders_reach_both_ends() {

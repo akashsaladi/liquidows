@@ -859,7 +859,7 @@ impl App {
         if ACTIVATED.contains(&code) {
             self.activated();
             for s in &self.screens {
-                // A tray app's own popup must be free to appear over Quick settings.
+                // A tray app's own popup must be free to appear over the list of them.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
                     s.raise();
                 }
@@ -1667,10 +1667,9 @@ impl App {
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
-            // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
+            // Keyboard shortcuts use the same button as a click.
             let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
-            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if *w == what));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         if self.game && matches!(what, What::Start | What::Switcher) {
@@ -1720,7 +1719,6 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
-        self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -1745,9 +1743,6 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
-                    }
-                    Quick::Main => {
-                        let _ = self.to.net.send(net::Cmd::Refresh);
                     }
                     _ => {}
                 }
@@ -1905,7 +1900,7 @@ impl App {
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Main))
+        self.panel() == Some(&What::Quick(Quick::Tray))
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.

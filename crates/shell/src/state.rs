@@ -49,7 +49,7 @@ pub enum What {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
-    Main,
+    /// Everything in the notification area.
     Tray,
     Wifi,
     Bluetooth,
@@ -210,7 +210,8 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
-    Mixer,
+    /// The control centre: open it, or close it.
+    Control,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -375,7 +376,6 @@ pub struct State {
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
-    pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -465,7 +465,6 @@ impl State {
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
-            mixer: false,
             net: Default::default(),
             battery: None,
             screens: vec![],

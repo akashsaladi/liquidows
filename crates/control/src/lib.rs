@@ -11,7 +11,7 @@ mod paint;
 
 pub use jelly::{Jelly, Source};
 pub use live::{shot, PACE};
-pub use model::{Act, Model, Song, Tile};
+pub use model::{Act, Foot, Model, Song, Tile};
 
 use live::Do;
 use model::{tile_at, HIGH, ROOM, UNIT, WIDE};
@@ -251,10 +251,10 @@ fn act(h: HWND, a: Act) {
     match a {
         Act::Nothing | Act::Slide(..) => {}
         Act::Outside => hide(h, true),
-        Act::WifiPower | Act::Prev | Act::Play | Act::Next | Act::Mute | Act::Tile(Tile::Bluetooth | Tile::Dark | Tile::Focus | Tile::Microphone | Tile::Saver) => tell(a),
+        Act::WifiPower | Act::Prev | Act::Play | Act::Next | Act::Mute | Act::Tile(Tile::Bluetooth | Tile::Dark | Tile::Focus | Tile::Microphone | Tile::Saver | Tile::Quiet) => tell(a),
         // Everything else opens something.
-        Act::SoundDevice | Act::Devices | Act::Icon(_) | Act::IconMenu(_) | Act::Tile(_) => {
-            hide(h, !matches!(a, Act::SoundDevice | Act::Devices | Act::Tile(Tile::Wifi | Tile::Background | Tile::Settings)));
+        Act::SoundDevice | Act::Devices | Act::Icon(_) | Act::IconMenu(_) | Act::Foot(_) | Act::Tile(_) => {
+            hide(h, !matches!(a, Act::SoundDevice | Act::Devices | Act::Foot(Foot::Battery) | Act::Tile(Tile::Wifi | Tile::Background)));
             tell(a);
         }
     }

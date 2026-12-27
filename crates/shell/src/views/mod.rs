@@ -55,7 +55,14 @@ pub fn title(st: &State, w: &What) -> String {
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
-        What::Quick(_) => tr("Quick settings").into(),
+        What::Quick(q) => match q {
+            Quick::Tray => tr("In the background"),
+            Quick::Wifi => "Wi-Fi",
+            Quick::Bluetooth => "Bluetooth",
+            Quick::Sound => tr("Sound"),
+            Quick::Power => tr("Power"),
+        }
+        .into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
@@ -253,7 +260,7 @@ mod tests {
         let clips = key(&st, &What::Clips);
         st.sort = liquidows_core::stash::Sort::Pictures;
         assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);
-        assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
+        assert_eq!(change(&key(&st, &What::Quick(Quick::Tray)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
     }

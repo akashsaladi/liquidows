@@ -20,6 +20,7 @@ fn main() {
         bluetooth: Some(true),
         device: "Headphones".into(),
         icons,
+        battery: Some(('\u{E858}', "78% · 5h 12m".into())),
         saver: Some(true),
         silent: Some(false),
         song,
