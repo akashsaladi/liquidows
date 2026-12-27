@@ -116,6 +116,9 @@ Icons are taken straight from the files they are in. The usual way, `IShellItemI
 256×256 and for as long as the process lives, which made 48 MB for some 230 apps.
 A program with no icon in its file is asked for the one its window shows.
 
+All of them together still take many seconds on a slow computer, and so does the list of apps. Both are kept (`core/kept.rs`): Start shows what was there the
+last time, and what is new or older than a week is fetched one by one by a thread that only runs when nothing else does.
+
 ## The loop
 
 ```
@@ -299,6 +302,7 @@ In `%LOCALAPPDATA%\Liquidows` (or the folder in `LIQUIDOWS_HOME`):
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
+| `apps.json`, `icons.bin` | the apps and their icons as Windows gave them the last time |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 

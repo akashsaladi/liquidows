@@ -46,7 +46,7 @@
 Liquidows takes the place of the Windows taskbar, Start menu, Alt+Tab and quick settings. It is one native program with
 no browser engine and no account, and the taskbar comes back when you quit it.
 
-- **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, nearby sharing, music, focus, brightness, volume and more. It pours out of the block you click and flows back into it.
+- **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, music, focus, background programs, brightness, volume, microphone and power saving. It pours out of the block you click and flows back into it.
 - **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
 - **Themes:** Black, Dark, Light, or the same as Windows, in 16 languages.
@@ -179,6 +179,7 @@ Everything is kept in `%LOCALAPPDATA%\Liquidows`:
 |---|---|
 | `config.toml` | Settings |
 | `todos.json`, `events.json`, `stash.json` | To-dos, events and what you copied |
+| `apps.json`, `icons.bin` | Your apps and their icons, so that Start does not have to ask Windows each time |
 | `crash.txt` | The last crash, if there was one. It is not sent anywhere |
 
 ---
