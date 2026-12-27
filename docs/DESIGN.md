@@ -64,6 +64,17 @@ itself. The window is left out of screen captures for that reason, so it is miss
 
 What a click means is decided in `shell/control.rs`. The other pages it leads to are ordinary panels that `layout::corner` puts in the same corner.
 
+A movement has to deliver a picture for every one the screen shows, so while it runs nothing else may take time:
+
+- The screen is read once, before the first picture. Windows composes everything twice while somebody reads it and one window is left out,
+  so the reading is given up until the drops have arrived. Comparing pictures on the processor also waits until then.
+- The thread waits for the swap chain to ask for the next picture, and the drops move by whole beats of the screen.
+- The shader draws only around the drops, and gets the distance to them and its direction in one go.
+- Window and graphics card are made ready when the pointer reaches the block, which takes up to half a second.
+
+`cargo run --release -p liquidows-control --example pace -- 1200 1020 1450 1072 0 1008` opens and closes it and says how many pictures came late.
+The first four numbers are the block, the others the top and the bottom of the free part of a 1920 pixels wide screen.
+
 ## Movement
 
 `motion` describes springs by angular frequency and damping, and keeps an exact model of each one that runs. When a movement is

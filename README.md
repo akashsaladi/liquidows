@@ -46,7 +46,7 @@
 Liquidows takes the place of the Windows taskbar, Start menu, Alt+Tab and quick settings. It is one native program with
 no browser engine and no account, and the taskbar comes back when you quit it.
 
-- **Control Center:** glass tiles in the top right corner for Wi-Fi, Bluetooth, nearby sharing, music, focus, brightness, volume and more. It pours out of the block you click and flows back into it.
+- **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, nearby sharing, music, focus, brightness, volume and more. It pours out of the block you click and flows back into it.
 - **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
 - **Themes:** Black, Dark, Light, or the same as Windows, in 16 languages.
@@ -61,10 +61,11 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory, half a minute after the Control Center was closed | 29–33 MB |
+| Private memory, half a minute after the Control Center was closed | 29–34 MB |
 | Watcher process that brings the taskbar back | 2 MB |
-| Opening the Control Center, first time | 0.32 s |
-| Opening it again | 0.09 s |
+| Control Center, from the click to the first picture | about 0.03 s |
+| The same without pointing at it first, for example with a shortcut | 0.3–0.5 s |
+| While it moves | 60 pictures a second on a 60 Hz screen |
 | Program file | 4.6 MB, nothing beside it |
 
 Memory goes up while panels are open; up to 64 MB was seen with an earlier build.
