@@ -125,6 +125,8 @@ pub const FRINGE: [(f32, Color); 5] = [
 
 /// How much of what is behind the clear theme is blurred.
 const CLEAR: f32 = 0.58;
+/// The same for bare glass. It darkens what is bright in the blurred part only, so it needs more of that.
+const BARE: f32 = 0.68;
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
@@ -233,9 +235,12 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, 1.5);
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.bare { 1.75 } else { 1.5 });
                     // Clear glass: it takes little of the light away, just enough for words on a white or a black page.
-                    let (slope, lift) = if p.clear {
+                    // The bare one brings back what black takes away, but white paper still has to be darker than white words.
+                    let (slope, lift) = if p.bare {
+                        (0.60, 0.085)
+                    } else if p.clear {
                         (0.62, 0.03)
                     } else if p.dark {
                         (0.66, 0.055)
@@ -254,7 +259,11 @@ impl Glass {
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         // Clear glass mixes the blur with what is really behind it.
-        self.backdrop.SetOpacity(if p.clear && matches!(s.backdrop, Backdrop::Live) { CLEAR } else { 1.0 })?;
+        self.backdrop.SetOpacity(match s.backdrop {
+            Backdrop::Live if p.bare => BARE,
+            Backdrop::Live if p.clear => CLEAR,
+            _ => 1.0,
+        })?;
         if let Some(f) = &*self.frost.borrow() {
             let live = matches!(s.backdrop, Backdrop::Live);
             if live {

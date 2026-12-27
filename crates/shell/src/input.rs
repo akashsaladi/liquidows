@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use liquidows_core::config::{Bar, Island};
+use liquidows_core::config::{Bar, Edge, Island};
 use liquidows_core::edit::{Move, TextBox};
 use liquidows_core::i18n::tr;
 use liquidows_core::layout::{drop_index, move_item};
@@ -94,7 +94,8 @@ impl App {
             return;
         }
         let along = self.st.cfg.bar.edge.along(self.screens[n].desktop_point(self.last.0, self.last.1));
-        self.screens[n].touched(&self.st, self.motion, along);
+        let near = self.nearest(&self.screens[n]);
+        self.screens[n].touched(near, self.motion, along);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
@@ -139,7 +140,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, along);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && !(*i == Island::Apps && self.st.cfg.bar.edge == Edge::Setup) && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -600,7 +601,8 @@ impl App {
         // The first island beyond the pointer comes after it.
         let edge = self.st.cfg.bar.edge;
         let middle = |r: Rect| edge.along((r.cx(), r.cy()));
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
+        // A dock of its own is not part of the row.
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && edge.of(b.0) == edge.of(i) && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

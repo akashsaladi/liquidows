@@ -1212,7 +1212,7 @@ impl App {
         liquidows_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(liquidows_core::i18n::tag());
         let dark = match cfg.look.theme {
-            Theme::Dark | Theme::Black => true,
+            Theme::Dark | Theme::Black | Theme::Glass => true,
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
@@ -1230,7 +1230,11 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = if cfg.look.theme == Theme::Black { Palette::black(accent, cfg.look.tint) } else { Palette::new(dark, accent, cfg.look.tint) };
+        self.st.pal = match cfg.look.theme {
+            Theme::Black => Palette::black(accent, cfg.look.tint),
+            Theme::Glass => Palette::glass(accent, cfg.look.tint),
+            _ => Palette::new(dark, accent, cfg.look.tint),
+        };
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1485,7 +1489,8 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
+            let areas = s.areas(&self.st);
+            let reaches = |w: &wins::Win| !w.minimized && areas.iter().any(|a| wins::reaches(w.hwnd, s.m.id, *a));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
@@ -1590,12 +1595,21 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(match self.st.cfg.bar.edge {
+        let from = |e: Edge| match e {
             Edge::Bottom => s.m.y + s.m.h - 1 - y,
-            Edge::Top => y - s.m.y,
+            Edge::Top | Edge::Setup => y - s.m.y,
             Edge::Left => x - s.m.x,
             Edge::Right => s.m.x + s.m.w - 1 - x,
-        })
+        };
+        (util::monitor_at(x, y) == s.m.id).then(|| from(self.nearest(s)))
+    }
+    /// The edge with something of the bar that the pointer is closest to.
+    pub fn nearest(&self, s: &Overlay) -> Edge {
+        match self.st.cfg.bar.edge {
+            Edge::Setup if self.pointer().1 > s.m.y + s.m.h / 2 => Edge::Bottom,
+            Edge::Setup => Edge::Top,
+            e => e,
+        }
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
@@ -1668,13 +1682,13 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
+            What::Start if crate::overlay::floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !crate::overlay::floats(&self.st, &what) || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts use the same button as a click.

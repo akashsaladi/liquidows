@@ -1,7 +1,7 @@
 //! The first run: three short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
-use liquidows_core::config::{Edge, Theme};
+use liquidows_core::config::Theme;
 use liquidows_core::i18n::tr;
 use liquidows_core::{rect, Rect};
 use std::rc::Rc;
@@ -45,6 +45,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ui.segments(
                 a.cut_top(42.0),
                 &[
+                    (tr("Glass").into(), t == Theme::Glass, set(Theme::Glass)),
                     (tr("Black").into(), t == Theme::Black, set(Theme::Black)),
                     (tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)),
                     (tr("Light").into(), t == Theme::Light, set(Theme::Light)),
@@ -53,17 +54,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             );
             a.cut_top(14.0);
             ui.text(tr("Place on the screen"), a.cut_top(26.0), 12.5, 600, c.dim);
-            let e = st.cfg.bar.edge;
-            let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
-            ui.segments(
-                a.cut_top(42.0),
-                &[
-                    (tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)),
-                    (tr("Top").into(), e == Edge::Top, set(Edge::Top)),
-                    (tr("Left").into(), e == Edge::Left, set(Edge::Left)),
-                    (tr("Right").into(), e == Edge::Right, set(Edge::Right)),
-                ],
-            );
+            ui.segments(a.cut_top(42.0), &super::settings::places(&st.cfg));
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
         }

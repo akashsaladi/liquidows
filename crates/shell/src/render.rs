@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light|black] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right]`
+/// `what out.png [light|black|glass] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right|setup]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -44,10 +44,14 @@ pub fn run(args: &[String]) -> Result<()> {
             Some("top") => Edge::Top,
             Some("left") => Edge::Left,
             Some("right") => Edge::Right,
+            Some("setup") => Edge::Setup,
             _ => Edge::Bottom,
         };
         if has("black") {
             st.pal = Palette::black(st.accent, st.cfg.look.tint);
+        }
+        if has("glass") {
+            st.pal = Palette::glass(st.accent, st.cfg.look.tint);
         }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
@@ -500,6 +504,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None if st.cfg.bar.edge.upright() => (130.0, 1080.0),
+        None if st.cfg.bar.edge == Edge::Setup => (1920.0, 1080.0),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);

@@ -227,7 +227,7 @@ pub fn strip_rect(m: &crate::util::Monitor, edge: Edge, thick: i32) -> RECT {
     let all = RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h };
     match edge {
         Edge::Bottom => RECT { top: all.bottom - t, ..all },
-        Edge::Top => RECT { bottom: all.top + t, ..all },
+        Edge::Top | Edge::Setup => RECT { bottom: all.top + t, ..all },
         Edge::Left => RECT { right: all.left + t, ..all },
         Edge::Right => RECT { left: all.right - t, ..all },
     }
@@ -241,7 +241,7 @@ pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edg
     let s = strip_rect(m, edge, thick);
     match edge {
         Edge::Bottom => work.3 > s.top,
-        Edge::Top => work.1 < s.bottom,
+        Edge::Top | Edge::Setup => work.1 < s.bottom,
         Edge::Left => work.0 < s.right,
         Edge::Right => work.2 > s.left,
     }
@@ -273,7 +273,7 @@ impl Strip {
         let rc = strip_rect(m, edge, thick);
         let edge = match edge {
             Edge::Bottom => ABE_BOTTOM,
-            Edge::Top => ABE_TOP,
+            Edge::Top | Edge::Setup => ABE_TOP,
             Edge::Left => ABE_LEFT,
             Edge::Right => ABE_RIGHT,
         };

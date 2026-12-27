@@ -129,7 +129,11 @@ impl List<'_, '_, '_> {
     }
     fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
         let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let most = if items.len() > 3 { 0.78 } else { 0.62 };
+        let most = match items.len() {
+            5.. => 0.80,
+            4 => 0.78,
+            _ => 0.62,
+        };
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * most);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
@@ -178,6 +182,27 @@ macro_rules! picks {
     };
 }
 
+/// The places for the bar. The setup comes with the glass it is made for.
+pub fn places(cfg: &Config) -> Vec<(String, bool, Act)> {
+    [(tr("Bottom"), Edge::Bottom), (tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right), (tr("Setup"), Edge::Setup)]
+        .into_iter()
+        .map(|(name, e)| {
+            let set = move |c: &mut Config| {
+                if e == Edge::Setup && c.bar.edge != e {
+                    c.look.theme = Theme::Glass;
+                    // Clock and status belong to the right corner. From there they can be dragged like the others.
+                    let of = |i: Island| c.bar.order.iter().position(|o| *o == i);
+                    if of(Island::Status) < of(Island::Pill) {
+                        c.bar.order.retain(|o| *o != Island::Status);
+                        c.bar.order.push(Island::Status);
+                    }
+                }
+                c.bar.edge = e;
+            };
+            (name.into(), cfg.bar.edge == e, Act::Set(Rc::new(set)))
+        })
+        .collect()
+}
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -217,7 +242,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Black") => Theme::Black, tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            l.pick(
+                tr("Theme"),
+                "",
+                picks!(cfg.look.theme, look.theme; tr("Glass") => Theme::Glass, tr("Black") => Theme::Black, tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto),
+            );
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
@@ -240,7 +269,10 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
+            l.choose(tr("Place on the screen"), "", &places(cfg));
+            if cfg.bar.edge == Edge::Setup {
+                l.note(tr("Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it."));
+            }
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(

@@ -16,10 +16,27 @@ macro_rules! choice {
 }
 
 choice!(
-    /// Where the bar is.
-    Edge { Bottom, Top, Left, Right }
+    /// Where the bar is. `Setup` takes it apart: the apps are a dock at the bottom, everything else is at the top, with the
+    /// pill in the middle and the others in the two corners. What is said about an edge here means the top one then.
+    Edge { Bottom, Top, Left, Right, Setup }
 );
 impl Edge {
+    /// The edge this island is at.
+    pub fn of(self, i: Island) -> Edge {
+        match self {
+            Edge::Setup if i == Island::Apps => Edge::Bottom,
+            Edge::Setup => Edge::Top,
+            e => e,
+        }
+    }
+    /// All edges where there is something of it.
+    pub fn both(self) -> Vec<Edge> {
+        if self == Edge::Setup {
+            vec![Edge::Top, Edge::Bottom]
+        } else {
+            vec![self]
+        }
+    }
     /// The bar stands upright.
     pub fn upright(self) -> bool {
         matches!(self, Edge::Left | Edge::Right)
@@ -40,7 +57,7 @@ impl Edge {
     pub fn anchor(self) -> (f32, f32) {
         match self {
             Edge::Bottom => (0.5, 1.0),
-            Edge::Top => (0.5, 0.0),
+            Edge::Top | Edge::Setup => (0.5, 0.0),
             Edge::Left => (0.0, 0.5),
             Edge::Right => (1.0, 0.5),
         }
@@ -49,7 +66,7 @@ impl Edge {
     pub fn corner(self) -> (f32, f32) {
         match self {
             Edge::Bottom | Edge::Right => (1.0, 1.0),
-            Edge::Top => (1.0, 0.0),
+            Edge::Top | Edge::Setup => (1.0, 0.0),
             Edge::Left => (0.0, 1.0),
         }
     }
@@ -88,7 +105,13 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
-choice!(Theme { Dark, Light, Auto, Black });
+choice!(Theme { Dark, Light, Auto, Black, Glass });
+impl Theme {
+    /// White words on dark glass, whatever Windows is set to.
+    fn nightly(self) -> Option<Theme> {
+        matches!(self, Theme::Black | Theme::Glass).then_some(self)
+    }
+}
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -364,10 +387,10 @@ impl Look {
     /// From dark to light or back. `dark`: how it looks now.
     pub fn flip(&mut self, dark: bool) {
         if dark {
-            self.night = if self.theme == Theme::Black { Theme::Black } else { Theme::Dark };
+            self.night = self.theme.nightly().unwrap_or(Theme::Dark);
             self.theme = Theme::Light;
         } else {
-            self.theme = if self.night == Theme::Black { Theme::Black } else { Theme::Dark };
+            self.theme = self.night.nightly().unwrap_or(Theme::Dark);
         }
     }
 }

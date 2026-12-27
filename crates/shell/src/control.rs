@@ -19,7 +19,7 @@ impl App {
         let mut free = [m.x, m.y, m.x + m.w, m.y + m.h];
         match edge {
             Edge::Bottom => free[3] -= bar,
-            Edge::Top => free[1] += bar,
+            Edge::Top | Edge::Setup => free[1] += bar,
             Edge::Left => free[0] += bar,
             Edge::Right => free[2] -= bar,
         }

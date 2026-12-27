@@ -128,6 +128,8 @@ pub struct Palette {
     pub dark: bool,
     /// See-through instead of frosted.
     pub clear: bool,
+    /// As clear as the control centre: no colour of its own, only light.
+    pub bare: bool,
     pub text: Color,
     pub dim: Color,
     pub faint: Color,
@@ -159,6 +161,25 @@ impl Palette {
     /// The edge of a control made of glass.
     pub fn edge(&self) -> Color {
         self.rim.alpha(if self.dark { 0.36 } else { 0.85 })
+    }
+    /// Glass without a colour: what is behind it, a little softer, and bright edges.
+    pub fn glass(accent: Color, strength: f32) -> Self {
+        let a = 0.05 + (strength.clamp(0.3, 0.95) - 0.3) * 0.45;
+        Self {
+            bare: true,
+            dim: Color::WHITE.alpha(0.82),
+            faint: Color::WHITE.alpha(0.62),
+            card: Color::WHITE.alpha(0.13),
+            track: Color::WHITE.alpha(0.22),
+            well: Color::WHITE.alpha(0.10),
+            raised: Color::WHITE.alpha(0.30),
+            glow: Color::WHITE.alpha(0.09),
+            line: Color::WHITE.alpha(0.13),
+            tint: (rgb(0x12262c).alpha(a), rgb(0x0a171c).alpha(a + 0.06)),
+            solid: rgb(0x1d2a30),
+            rim: Color::WHITE.alpha(0.92),
+            ..Self::black(accent, strength)
+        }
     }
     /// Black glass that is as clear as that of the control centre.
     pub fn black(accent: Color, strength: f32) -> Self {
@@ -193,6 +214,7 @@ impl Palette {
             Self {
                 dark,
                 clear: false,
+                bare: false,
                 text: rgb(0xf6f6f8),
                 dim: Color::WHITE.alpha(0.74),
                 faint: Color::WHITE.alpha(0.52),
@@ -226,6 +248,7 @@ impl Palette {
             Self {
                 dark,
                 clear: false,
+                bare: false,
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.62),
                 faint: Color::BLACK.alpha(0.44),

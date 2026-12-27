@@ -8,6 +8,7 @@ use liquidows_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, W
 use liquidows_compose::play;
 use liquidows_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use liquidows_core::color::Color;
+use liquidows_core::config::Island;
 use liquidows_core::{rect, Rect};
 use liquidows_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -497,7 +498,7 @@ impl Page {
                         let (x, y) = self.ground(cx, r);
                         holder.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, cx.st.cfg.bar.edge.upright(), 92.0 * k, GROWTH)?;
+                            cx.lens.attach(&holder.cast()?, cx.st.cfg.bar.edge.of(Island::Apps).upright(), 92.0 * k, GROWTH)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -539,13 +540,13 @@ impl Page {
 
     /// The side of a picture that is towards the edge of the screen.
     fn ground(&self, cx: &Cx, r: Rect) -> (f32, f32) {
-        let (x, y) = cx.st.cfg.bar.edge.anchor();
+        let (x, y) = cx.st.cfg.bar.edge.of(Island::Apps).anchor();
         (r.w * x, r.h * y)
     }
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
-        let edge = cx.st.cfg.bar.edge;
+        let edge = cx.st.cfg.bar.edge.of(Island::Apps);
         let up = if edge.far() { cx.scale } else { -cx.scale };
         let v: Visual = l.visual.cast()?;
         match p {
@@ -560,7 +561,7 @@ impl Page {
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let edge = cx.st.cfg.bar.edge;
+        let edge = cx.st.cfg.bar.edge.of(Island::Apps);
         let down = if edge.far() { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
