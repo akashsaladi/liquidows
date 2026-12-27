@@ -42,8 +42,15 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
-**Quick settings**, one click below the Control Center, hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+**The Control Center** opens from the Wi-Fi and sound signs on the bar, or with <kbd>Win</kbd>+<kbd>A</kbd>:
+
+- Wi-Fi and Bluetooth: the round part switches, the rest opens the networks or devices.
+- Music: the buttons control the player, a click on the song opens it.
+- In the background: the icons other programs keep in the notification area, and how many there are. A click uses one, a right click opens
+  its menu, and the rest of the tile lists them all.
+- Brightness (external monitors too) and volume. The round button beside the volume leads to the output and a volume for every app.
+- Quiet, dark or light, microphone, power saving, screenshot, colour picker, night light and cast.
+- At the bottom: battery and power mode, accessibility, lock, settings, and a menu to turn the computer off.
 
 Colours follow the wallpaper. There are Black, Dark and Light themes, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations.
@@ -59,7 +66,7 @@ or another language is [a small change](../CONTRIBUTING.md#languages).
 | <kbd>Win</kbd>+<kbd>A</kbd> | Control Center |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
-| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
+| <kbd>Win</kbd>+<kbd>B</kbd> | list the notification-area icons with the first one in focus. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
@@ -68,7 +75,7 @@ or another language is [a small change](../CONTRIBUTING.md#languages).
 
 Each of these can be handed back to Windows in the settings.
 
-Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
+Turn on *Settings → Bar → Floating panels* to open Start, search and other panels above the bar without moving its icons.
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
@@ -77,9 +84,9 @@ whether each shows all open apps or only those with a window on that screen.
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
+To keep a notification-area icon on the bar, click *In the background* in the Control Center and switch it on there.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+Drag the group to move it. When space runs out, select the count to see all of them.
 
 ## Your taskbar always comes back
 

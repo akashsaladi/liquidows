@@ -19,7 +19,7 @@
 
 <img src="docs/images/control-center.png" width="30%" alt="Control Center made of clear glass tiles">&nbsp;&nbsp;
 <img src="docs/images/home-black.png" width="29%" alt="Home panel in the Black theme">&nbsp;&nbsp;
-<img src="docs/images/quick-black.png" width="33%" alt="Quick settings in the Black theme">
+<img src="docs/images/start-black.png" width="33%" alt="Start in the Black theme">
 
 </div>
 
@@ -46,7 +46,7 @@
 Liquidows takes the place of the Windows taskbar, Start menu, Alt+Tab and quick settings. It is one native program with
 no browser engine and no account, and the taskbar comes back when you quit it.
 
-- **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, music, focus, background programs, brightness, volume, microphone and power saving. It pours out of the block you click and flows back into it.
+- **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, music, focus, background programs, brightness, volume, microphone, screenshots, power and more. It pours out of the block you click and flows back into it.
 - **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
 - **Themes:** Black, Dark, Light, or the same as Windows, in 16 languages.

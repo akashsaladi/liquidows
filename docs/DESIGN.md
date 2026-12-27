@@ -66,7 +66,7 @@ What a click means is decided in `shell/control.rs`. The other pages it leads to
 
 A movement has to deliver a picture for every one the screen shows, so while it runs nothing else may take time:
 
-- The screen is read once, before the first picture. Windows composes everything twice while somebody reads it and one window is left out,
+- The screen is read once, before the first picture. The very first one Windows hands over is empty and does not count, or the glass would be black. Windows composes everything twice while somebody reads it and one window is left out,
   so the reading is given up until the drops have arrived. Comparing pictures on the processor also waits until then.
 - The thread waits for the swap chain to ask for the next picture, and the drops move by whole beats of the screen.
 - The shader draws only around the drops, and gets the distance to them and its direction in one go.
