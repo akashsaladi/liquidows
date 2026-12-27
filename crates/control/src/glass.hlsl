@@ -16,28 +16,36 @@ float4 vs(uint i : SV_VertexID) : SV_Position {
     return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
 }
 
-// Distance to the edge of a tile: negative inside. Corners that are not half circles flow into the sides.
-float edge(float2 p, float4 c, float r) {
-    float2 q = abs(p - c.xy) - c.zw + r;
-    float2 o = max(q, 0);
-    float e = r < min(c.z, c.w) - 0.5 ? 2.35 : 2;
-    return pow(pow(o.x, e) + pow(o.y, e), 1 / e) + min(max(q.x, q.y), 0) - r;
+// Distance to the edge of a tile, negative inside, and in `yz` the way it grows fastest.
+// Corners that are not half circles flow into the sides.
+float3 edge(float2 p, float4 c, float r) {
+    float2 v = p - c.xy, side = v < 0 ? -1 : 1;
+    float2 q = abs(v) - c.zw + r;
+    // Beside a corner only one of the two counts, and nothing has to be bent.
+    if (min(q.x, q.y) <= 0) return q.x > q.y ? float3(q.x - r, side.x, 0) : float3(q.y - r, 0, side.y);
+    if (r >= min(c.z, c.w) - 0.5) {
+        float l = length(q);
+        return float3(l - r, side * q / l);
+    }
+    float2 a = pow(q, 1.35);
+    float l = pow(dot(a, q), 1 / 2.35);
+    return float3(l - r, side * a / pow(l, 1.35));
 }
-// Distance to all of them. Within `finger.w` two surfaces melt together.
-float all(float2 p, out int who) {
-    float d = 1e6, near = 1e6;
+// Distance to all of them. Within `finger.w` two surfaces melt together. Where they do, the mixture of the two
+// ways is exactly the way of the mixture, so one look is enough.
+float3 all(float2 p, out int who) {
+    float3 d = float3(1e6, 0, 1);
+    float near = 1e6, melt = max(finger.w, 0.001);
     who = 0;
-    for (int i = 0; i < (int)count; i++) {
-        float e = edge(p, tiles[i], more[i].x);
-        if (e < near) { near = e; who = i; }
-        if (finger.w > 0.5) {
-            float h = saturate(0.5 + 0.5 * (d - e) / finger.w);
-            d = lerp(d, e, h) - finger.w * h * (1 - h);
-        } else d = min(d, e);
+    [loop] for (int i = 0; i < (int)count; i++) {
+        float3 e = edge(p, tiles[i], more[i].x);
+        if (e.x < near) { near = e.x; who = i; }
+        float h = saturate(0.5 + 0.5 * (d.x - e.x) / melt);
+        d = lerp(d, e, h);
+        d.x -= melt * h * (1 - h);
     }
     return d;
 }
-float all(float2 p) { int w; return all(p, w); }
 
 static const float2 TAPS[12] = {
     float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621), float2(0.962, -0.195), float2(0.473, -0.480),
@@ -47,7 +55,8 @@ static const float2 TAPS[12] = {
 float4 ps(float4 pos : SV_Position) : SV_Target {
     float2 p = pos.xy;
     int who;
-    float d = all(p, who);
+    float3 whole = all(p, who);
+    float d = whole.x;
     float4 c = tiles[who], m = more[who], w0 = rest[who];
     float reach = 16 * scale;
     if (d > reach) return 0;
@@ -56,8 +65,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float shadow = 0.035 * k * k;
     if (inside <= 0) return float4(0, 0, 0, shadow);
 
-    float2 n = float2(all(p + float2(1, 0)) - all(p - float2(1, 0)), all(p + float2(0, 1)) - all(p - float2(0, 1)));
-    n /= max(length(n), 1e-4);
+    float2 n = whole.yz / max(length(whole.yz), 1e-4);
 
     // The edge is a quarter of a circle: steep outside, flat further in.
     float bevel = max(min(17 * scale, c.w * 0.6), 1);
@@ -68,11 +76,16 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float lod = log2(max(scale, 1)) + lerp(0.5, 2.2, soft), wide = lerp(1.5, 9, soft) * scale;
     float2 fringe = n * steep * bevel * 0.06;
     float3 g = 0;
-    for (int j = 0; j < 12; j++) {
-        float2 q = at + TAPS[j] * wide;
-        g.r += behind.SampleLevel(smp, (q + fringe) / size, lod).r;
-        g.g += behind.SampleLevel(smp, q / size, lod).g;
-        g.b += behind.SampleLevel(smp, (q - fringe) / size, lod).b;
+    // Only the edge takes light apart; further in the three colours lie on top of each other.
+    [branch] if (dot(fringe, fringe) > 0.01) {
+        for (int j = 0; j < 12; j++) {
+            float2 q = at + TAPS[j] * wide;
+            g.r += behind.SampleLevel(smp, (q + fringe) / size, lod).r;
+            g.g += behind.SampleLevel(smp, q / size, lod).g;
+            g.b += behind.SampleLevel(smp, (q - fringe) / size, lod).b;
+        }
+    } else {
+        for (int k2 = 0; k2 < 12; k2++) g += behind.SampleLevel(smp, (at + TAPS[k2] * wide) / size, lod).rgb;
     }
     g /= 12;
     // Measured: colours come out stronger, everything else stays as it is.

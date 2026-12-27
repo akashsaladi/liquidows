@@ -131,7 +131,7 @@ impl Jelly {
                     d.late -= h;
                 } else {
                     // Out with a swing, back without one: it must not shoot past the block.
-                    let (omega, zeta) = if self.back { (24.0, 1.0) } else { (19.0, 0.66) };
+                    let (omega, zeta) = if self.back { (24.0, 1.0) } else { (18.0, 0.74) };
                     d.out.step(h, omega, zeta);
                 }
                 d.swell.step(h, 25.0, 0.38);
@@ -151,10 +151,23 @@ impl Jelly {
     pub fn still(&self) -> bool {
         self.light.still() && self.drops.iter().all(|d| d.late <= 0.0 && d.out.still() && d.swell.still() && d.pull.iter().all(Bob::still))
     }
+    /// Still on the way from the block to their places.
+    pub fn arriving(&self) -> bool {
+        self.drops.iter().any(|d| d.late > 0.0 || !d.out.still())
+    }
     /// Where the finger is, how strong its light is, how far the drops reach for each other.
     pub fn light(&self) -> [f32; 4] {
-        let out = self.drops.iter().map(|d| d.out.x.clamp(0.0, 1.0)).fold(1.0, f32::min);
-        [self.finger.0, self.finger.1, self.light.x.clamp(0.0, 1.2), MELT * (1.0 - out).sqrt()]
+        let out = |f: fn(f32, f32) -> f32, from: f32| self.drops.iter().map(|d| d.out.x.clamp(0.0, 1.0)).fold(from, f);
+        // While all of them lie on the block they are nothing but the block, and have its size.
+        let left = (out(f32::max, 0.0) / 0.12).min(1.0);
+        [self.finger.0, self.finger.1, self.light.x.clamp(0.0, 1.2), MELT * left * (1.0 - out(f32::min, 1.0)).sqrt()]
+    }
+    /// All the drops cover, with their light and shadow, and where a held one may swell to: left, top, right, bottom.
+    pub fn bounds(&self) -> [f32; 4] {
+        (0..TILES.len()).map(|i| self.look(i)).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, l| {
+            let m = MELT * 0.5 + 24.0;
+            [b[0].min(l.cx - l.hw - m), b[1].min(l.cy - l.hh - m), b[2].max(l.cx + l.hw + m), b[3].max(l.cy + l.hh + m)]
+        })
     }
     pub fn look(&self, i: usize) -> Look {
         let (d, (_, r, radius)) = (&self.drops[i], TILES[i]);
@@ -195,7 +208,9 @@ mod tests {
     #[test]
     fn drops_run_to_their_places_and_come_to_rest() {
         let mut j = Jelly::new(false, Source::default());
-        assert!(!j.still() && j.light()[3] > 30.0);
+        assert!(!j.still() && j.light()[3] == 0.0, "at first it is the block and nothing else");
+        run(&mut j, 0.1);
+        assert!(j.light()[3] > 25.0);
         assert!(run(&mut j, 3.0) < 1.5);
         at_rest(&j);
     }

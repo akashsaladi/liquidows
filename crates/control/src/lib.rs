@@ -1,4 +1,4 @@
-//! The control centre: tiles of clear liquid glass in the upper right corner of a screen.
+//! The control centre: tiles of clear liquid glass in the right corner of a screen, next to the bar.
 //!
 //! It draws itself, on a thread and in a window of its own, because glass that bends what is behind it
 //! has to see the screen without itself. What a click means is up to whoever opened it. Some time after it
@@ -10,7 +10,7 @@ mod model;
 mod paint;
 
 pub use jelly::{Jelly, Source};
-pub use live::shot;
+pub use live::{shot, PACE};
 pub use model::{Act, Model, Song, Tile};
 
 use live::Do;
@@ -30,13 +30,12 @@ use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// The first picture is there: the window can be shown.
-pub(crate) const READY: u32 = WM_APP + 1;
 /// It has gone.
 pub(crate) const WENT: u32 = WM_APP + 2;
 const TOGGLE: u32 = WM_APP + 3;
 const CLOSE: u32 = WM_APP + 4;
 const REDRAW: u32 = WM_APP + 5;
+const WARM: u32 = WM_APP + 6;
 /// How far from the corner of the screen, in points.
 pub const AWAY: f32 = 12.0;
 /// How long the thread waits for the next time.
@@ -53,6 +52,8 @@ pub struct Place {
     pub right: i32,
     pub top: i32,
     pub bottom: i32,
+    /// In the lower corner, because the bar is at the bottom.
+    pub low: bool,
     pub scale: f32,
     /// The block of the bar it runs out of and back into: left, top, right, bottom.
     pub from: Option<[i32; 4]>,
@@ -66,7 +67,8 @@ impl Place {
     fn panel(&self) -> [i32; 4] {
         let s = self.unit();
         let gap = (AWAY * self.scale - ROOM * s) as i32;
-        let (x, y) = (self.right - (WIDE * s) as i32 - gap, self.top + gap);
+        let y = if self.low { self.bottom - (HIGH * s) as i32 - gap } else { self.top + gap };
+        let x = self.right - (WIDE * s) as i32 - gap;
         [x, y, x + (WIDE * s) as i32, y + (HIGH * s) as i32]
     }
     /// All it draws on: the panel, the block and what lies between them.
@@ -74,11 +76,16 @@ impl Place {
         let p = self.panel();
         let Some(f) = self.from else { return p };
         let spill = (SPILL * self.scale) as i32;
-        [p[0].min(f[0] - spill), p[1].min(f[1] - spill), p[2].max(f[2] + spill), p[3].max((f[3] + spill).min(self.bottom.max(f[3])))]
+        [p[0].min(f[0] - spill), p[1].min(f[1] - spill), p[2].max(f[2] + spill), p[3].max(f[3] + spill)]
     }
     /// The block, seen from the corner of the panel.
     fn source(&self) -> Option<Source> {
-        let (f, p, s) = (self.from?, self.panel(), self.unit());
+        let (p, s) = (self.panel(), self.unit());
+        let Some(f) = self.from else {
+            // Out of the corner it is in.
+            let d = Source::default();
+            return self.low.then_some(Source { y: HIGH - d.y, ..d });
+        };
         let mid = |a: i32, b: i32, o: i32| ((a + b) as f32 / 2.0 - o as f32) / s;
         Some(Source { x: mid(f[0], f[2], p[0]), y: mid(f[1], f[3], p[1]), hw: (f[2] - f[0]) as f32 / 2.0 / s, hh: (f[3] - f[1]) as f32 / 2.0 / s })
     }
@@ -157,8 +164,25 @@ pub fn toggle(at: Place, to: Post) {
         post(h, WM_CLOSE);
     }
     *lock(&SOURCE) = at.source();
+    start(at, to, true);
+}
+/// It may be opened there in a moment: have everything ready that takes time. Forgotten again if nobody does.
+pub fn warm(at: Place, to: Post) {
+    if shown() {
+        return;
+    }
+    let host = *lock(&HOST);
+    if let Some((h, place)) = host {
+        if place.does_for(&at) && post(h, WARM) {
+            return;
+        }
+        post(h, WM_CLOSE);
+    }
+    start(at, to, false);
+}
+fn start(at: Place, to: Post, open: bool) {
     liquidows_platform::util::thread("control", move || {
-        if let Err(e) = run(at, to) {
+        if let Err(e) = run(at, to, open) {
             eprintln!("control centre: {e}");
         }
     });
@@ -190,6 +214,9 @@ fn show(h: HWND) {
             let _ = KillTimer(Some(h), 1);
             let _ = SetWindowRgn(h, None, false);
             SetTimer(Some(h), SETTLED, 900, None);
+            // There is nothing in it yet. Showing a window takes Windows a while, and must not eat up the beginning of the movement.
+            let _ = ShowWindow(h, SW_SHOW);
+            let _ = SetForegroundWindow(h);
         }
         draw(Do::Open);
     }
@@ -244,9 +271,8 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             TOGGLE => show(h),
             CLOSE => hide(h, true),
             REDRAW => draw(Do::Lay),
-            READY if shown() => {
-                let _ = ShowWindow(h, SW_SHOW);
-                let _ = SetForegroundWindow(h);
+            WARM if !shown() => {
+                SetTimer(Some(h), 1, LINGER, None);
             }
             WENT => {
                 // It may have been opened again in the meantime.
@@ -325,7 +351,7 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     LRESULT(0)
 }
 
-fn run(at: Place, to: Post) -> Result<()> {
+fn run(at: Place, to: Post, open: bool) -> Result<()> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = w!("LiquidowsControl");
@@ -358,13 +384,18 @@ fn run(at: Place, to: Post) -> Result<()> {
         DRAW.set(Some(tx));
         let me = h.0 as isize;
         let drawing = std::thread::spawn(move || {
-            let r = live::run(HWND(me as _), scale, panel, rx);
+            let r = live::run(HWND(me as _), scale, panel, at.low, rx);
             if let Err(e) = &r {
                 eprintln!("control centre: {e}");
                 post(me, WM_CLOSE);
             }
         });
-        show(h);
+        if open {
+            show(h);
+        } else {
+            draw(Do::Warm);
+            SetTimer(Some(h), 1, LINGER, None);
+        }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
@@ -386,7 +417,7 @@ mod tests {
     use super::*;
     #[test]
     fn the_window_holds_the_panel_and_the_block() {
-        let at = |from| Place { right: 1920, top: 60, bottom: 1080, scale: 1.25, from };
+        let at = |from| Place { right: 1920, top: 60, bottom: 1080, low: false, scale: 1.25, from };
         let alone = at(None);
         assert_eq!(alone.window(), alone.panel());
         assert_eq!(alone.source(), None);
@@ -402,6 +433,22 @@ mod tests {
             assert!((s.hh * 2.0 * p.unit() - 52.0).abs() < 0.01);
             assert!(p.does_for(&at(Some([f[0] - 10, f[1], f[2] + 8, f[3]]))), "a longer clock needs no new window");
             assert!(!p.does_for(&at(Some([200, 6, 400, 58]))));
+        }
+    }
+    #[test]
+    fn it_opens_in_the_corner_next_to_the_bar() {
+        for scale in [1.0, 1.25, 2.0] {
+            let at = |low| Place { right: 3840, top: if low { 0 } else { 120 }, bottom: if low { 2040 } else { 2160 }, low, scale, from: None };
+            let (up, down) = (at(false), at(true));
+            let room = (ROOM * up.unit()) as i32;
+            let away = (AWAY * scale) as i32;
+            let near = |a: i32, b: i32| assert!((a - b).abs() <= 2, "{a} {b}");
+            near(up.panel()[1] + room, 120 + away);
+            near(down.panel()[3] - room, 2040 - away);
+            assert_eq!(up.panel()[0], down.panel()[0]);
+            assert!(!up.does_for(&down));
+            let s = down.source().unwrap();
+            assert!(s.y > HIGH / 2.0 && s.y < HIGH, "without a block it comes out of the lower corner");
         }
     }
 }

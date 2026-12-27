@@ -2,18 +2,22 @@
 use crate::gpu::{output, texture, touched, Gpu};
 use crate::jelly::Jelly;
 use crate::model::{Model, TILES};
-use crate::{shared, source, READY, WENT};
+use crate::{shared, source, WENT};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use windows::core::{Interface, Result};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::*;
+use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, PostMessageW};
 
 pub enum Do {
+    /// Somebody may be about to open it.
+    Warm,
     Open,
     /// `true`: back into where it came from. Otherwise it only fades, because something takes its place.
     Close(bool),
@@ -25,7 +29,13 @@ pub enum Do {
 
 struct Stage {
     g: Gpu,
-    chain: IDXGISwapChain1,
+    chain: IDXGISwapChain2,
+    /// Says when the last picture has been taken and it is time for the next.
+    ready: HANDLE,
+    /// Seconds from one picture of the screen to the next.
+    beat: f32,
+    /// The panel is at the bottom of the screen.
+    low: bool,
     comp: IDCompositionDevice,
     visual: IDCompositionVisual,
     _target: IDCompositionTarget,
@@ -34,8 +44,24 @@ struct Stage {
     on: RECT,
 }
 
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.ready) };
+    }
+}
+
+/// How long the screen shows a picture.
+fn beat() -> f32 {
+    let mut t = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+    let ok = unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut t).is_ok() };
+    // Read as copies, because the parts of this are packed.
+    let (n, d) = ({ t.rateRefresh.uiNumerator } as f32, { t.rateRefresh.uiDenominator } as f32);
+    let rate = if ok && d > 0.0 { n / d } else { 0.0 };
+    1.0 / if (20.0..1000.0).contains(&rate) { rate } else { 60.0 }
+}
+
 impl Stage {
-    fn new(h: HWND, scale: f32, panel: (i32, i32, u32, u32)) -> Result<Stage> {
+    fn new(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool) -> Result<Stage> {
         unsafe {
             let mut on = RECT::default();
             GetWindowRect(h, &mut on)?;
@@ -49,19 +75,23 @@ impl Stage {
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 2,
+                BufferCount: 3,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
                 ..Default::default()
             };
-            let chain = f.CreateSwapChainForComposition(&g.dev, &d, None)?;
+            let chain: IDXGISwapChain2 = f.CreateSwapChainForComposition(&g.dev, &d, None)?.cast()?;
+            chain.SetMaximumFrameLatency(1)?;
+            let ready = chain.GetFrameLatencyWaitableObject();
+            let _ = g.dev.cast::<IDXGIDevice>()?.SetGPUThreadPriority(5);
             let comp: IDCompositionDevice = DCompositionCreateDevice(&g.dev.cast::<IDXGIDevice>()?)?;
             let target = comp.CreateTargetForHwnd(h, true)?;
             let visual = comp.CreateVisual()?;
             visual.SetContent(&chain)?;
             target.SetRoot(&visual)?;
             comp.Commit()?;
-            Ok(Stage { g, chain, comp, visual, _target: target, out, area, on })
+            Ok(Stage { g, chain, ready, beat: beat(), low, comp, visual, _target: target, out, area, on })
         }
     }
 
@@ -77,7 +107,7 @@ impl Stage {
             let (size, seen) = if open { (go(1.0, 1.0)?, go(0.0, 1.0)?) } else { (go(1.0, 1.0 - shrink)?, go(1.0, 0.0)?) };
             let s = self.comp.CreateScaleTransform()?;
             s.SetCenterX2(self.g.size.0 as f32)?;
-            s.SetCenterY2(self.g.panel.1 as f32)?;
+            s.SetCenterY2((self.g.panel.1 + if self.low { self.g.panel.3 as i32 } else { 0 }) as f32)?;
             s.SetScaleX(&size)?;
             s.SetScaleY(&size)?;
             let e = self.comp.CreateEffectGroup()?;
@@ -97,22 +127,37 @@ impl Stage {
     }
 }
 
+/// When each picture of a movement was handed over, in milliseconds since the one before, and how long making it took. For `examples/pace.rs`.
+pub static PACE: std::sync::Mutex<Vec<(f32, f32)>> = std::sync::Mutex::new(Vec::new());
+
 /// Runs until the other end of `rx` is gone. Returns how often the glass was drawn.
-pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), rx: Receiver<Do>) -> Result<u32> {
+pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), low: bool, rx: Receiver<Do>) -> Result<u32> {
+    // Pictures that come late are seen, so neither saving power nor other work comes first here.
+    unsafe {
+        let p = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED, StateMask: 0 };
+        let _ = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &p as *const _ as _, size_of_val(&p) as u32);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    }
     let mut drawn = 0;
     let mut stage: Option<Stage> = None;
     loop {
         match rx.recv() {
             Err(_) | Ok(Do::End) => return Ok(drawn),
             Ok(Do::Open) => {}
+            Ok(Do::Warm) => {
+                if stage.is_none() {
+                    stage = Stage::new(h, scale, panel, low).ok();
+                }
+                continue;
+            }
             Ok(_) => continue,
         }
         // The graphics card may have gone away since the last time. Then everything on it is made again.
         for _ in 0..2 {
             if stage.is_none() {
-                stage = Some(Stage::new(h, scale, panel)?);
+                stage = Some(Stage::new(h, scale, panel, low)?);
             }
-            match open(stage.as_ref().unwrap(), h, &rx, &mut drawn) {
+            match open(stage.as_ref().unwrap(), &rx, &mut drawn) {
                 Ok(true) => break,
                 Ok(false) => return Ok(drawn),
                 Err(e) => {
@@ -126,22 +171,31 @@ pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), rx: Receiver<Do>) -
 }
 
 /// From opening to closing. `false` when the program ends.
-fn open(s: &Stage, h: HWND, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
+fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
     let (mut dup, mut shown, mut last) = (None::<IDXGIOutputDuplication>, false, 0);
     let calm = !liquidows_platform::util::system_look().animations;
     let mut jelly = Jelly::new(calm, source().unwrap_or_default());
     let mut leaving = None::<Instant>;
-    let (began, mut then) = (Instant::now(), Instant::now());
+    let began = Instant::now();
+    // When the last picture of the movement was begun. Nothing while it rests.
+    let mut then = None::<Instant>;
+    // Words that have changed on the way are painted on arrival.
+    let mut later = false;
     s.g.lay(&shared())?;
+    let pace = || PACE.lock().unwrap_or_else(|e| e.into_inner());
+    pace().clear();
+    let mut last_shown = Instant::now();
     loop {
         let mut lay = false;
         loop {
             match rx.try_recv() {
                 Ok(Do::Lay) => lay = true,
+                Ok(Do::Warm) => {}
                 Ok(Do::Open) if leaving.take().is_some() => jelly.turn(false),
                 Ok(Do::Open) => {}
                 Ok(Do::Close(true)) if shown && !calm => {
                     leaving = Some(Instant::now());
+                    dup = None;
                     jelly.turn(true);
                 }
                 Ok(Do::Close(_)) => {
@@ -152,6 +206,11 @@ fn open(s: &Stage, h: HWND, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> 
                 Err(TryRecvError::Empty) => break,
                 Ok(Do::End) | Err(TryRecvError::Disconnected) => return Ok(false),
             }
+        }
+        if shown && jelly.arriving() && (leaving.is_some() || shared().pressed.is_none()) {
+            later |= std::mem::take(&mut lay);
+        } else {
+            lay |= std::mem::take(&mut later);
         }
         if lay {
             let m = shared();
@@ -167,27 +226,35 @@ fn open(s: &Stage, h: HWND, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> 
             std::thread::sleep(Duration::from_millis(100));
             return Ok(true);
         }
-        // While something moves every picture counts; otherwise wait for the screen to change.
+        // While something moves the glass keeps the picture it has: reading the screen again would hold up the next one.
         let moving = shown && !jelly.still();
-        let changed = look(s, &mut dup, &mut last, if moving { 0 } else { 40 })?;
+        let changed = !moving && look(s, &mut dup, &mut last, 40)?;
         // Without a picture of the screen, after a while, it comes anyway.
         let first = !shown && (changed || began.elapsed() > Duration::from_millis(600));
-        if first {
-            then = Instant::now();
-        }
-        if moving {
-            jelly.step(then.elapsed().as_secs_f32());
-        }
-        then = Instant::now();
         if first || (shown && (lay || changed || moving)) {
+            unsafe { WaitForSingleObjectEx(s.ready, 100, false) };
+            if first {
+                // Windows makes every picture of the screen twice while somebody reads it and this window is left out. Not now.
+                dup = None;
+            }
+            let work = Instant::now();
+            if moving {
+                // Pictures are shown at a steady beat, so the drops move by whole beats, whenever this thread gets its turn.
+                let beats = then.map_or(1.0, |t| (t.elapsed().as_secs_f32() / s.beat).round().clamp(1.0, 4.0));
+                jelly.step(beats * s.beat);
+            }
+            then = moving.then(Instant::now);
             s.g.shape(&jelly, &shared());
             s.show()?;
+            if moving && pace().len() < 600 {
+                pace().push((last_shown.elapsed().as_secs_f32() * 1e3, work.elapsed().as_secs_f32() * 1e3));
+            }
+            last_shown = Instant::now();
             *drawn += 1;
         }
         if first {
             shown = true;
-            s.appear(true, 0.0, 0.12)?;
-            unsafe { PostMessageW(Some(h), READY, WPARAM(0), LPARAM(0))? };
+            s.appear(true, 0.0, 0.08)?;
         }
     }
 }

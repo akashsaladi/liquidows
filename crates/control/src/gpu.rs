@@ -2,6 +2,7 @@
 use crate::jelly::Jelly;
 use crate::model::{Model, ROOM, TILES};
 use crate::paint::Painter;
+use std::cell::Cell;
 use windows::core::{Interface, Result};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D::*;
@@ -23,6 +24,8 @@ pub struct Gpu {
     words: ID3D11ShaderResourceView,
     painter: Painter,
     vals: ID3D11Buffer,
+    /// The picture behind is newer than its smaller copies.
+    pub fresh: Cell<bool>,
     pub size: (u32, u32),
     /// The panel itself inside of that: its left upper corner and size.
     pub panel: (i32, i32, u32, u32),
@@ -109,8 +112,13 @@ impl Gpu {
             ctx.PSSetShader(ps.as_ref(), None);
             ctx.PSSetSamplers(0, Some(&[smp]));
             ctx.PSSetConstantBuffers(0, Some(&[Some(vals.clone())]));
+            // Only around the drops, so that the rest of a large window costs nothing.
+            let r = D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, ScissorEnable: true.into(), DepthClipEnable: true.into(), ..Default::default() };
+            let mut raster = None;
+            dev.CreateRasterizerState(&r, Some(&mut raster))?;
+            ctx.RSSetState(raster.as_ref());
             ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: size.0 as f32, Height: size.1 as f32, MaxDepth: 1.0, ..Default::default() }]));
-            Ok(Gpu { dev, ctx, behind, seen, copy, words, painter, vals, size, panel, scale })
+            Ok(Gpu { dev, ctx, behind, seen, copy, words, painter, vals, fresh: Cell::new(true), size, panel, scale })
         }
     }
 
@@ -118,7 +126,12 @@ impl Gpu {
         unsafe {
             let mut target = None;
             self.dev.CreateRenderTargetView(to, None, Some(&mut target))?;
-            self.ctx.GenerateMips(&self.seen);
+            if self.fresh.take() {
+                self.ctx.GenerateMips(&self.seen);
+            }
+            if let Some(t) = &target {
+                self.ctx.ClearRenderTargetView(t, &[0.0; 4]);
+            }
             self.ctx.OMSetRenderTargets(Some(&[target]), None);
             self.ctx.PSSetShaderResources(0, Some(&[Some(self.seen.clone()), Some(self.words.clone())]));
             self.ctx.Draw(3, 0);
@@ -147,7 +160,17 @@ impl Gpu {
             v[8 + (MOST + i) * 4..][..3].copy_from_slice(&[l.radius * k, m.lit(*t) as u8 as f32, l.words]);
             v[8 + (2 * MOST + i) * 4..][..4].copy_from_slice(&[(r.x + ROOM + r.w / 2.0) * k, (r.y + ROOM + r.h / 2.0) * k, r.w / 2.0 * k, r.h / 2.0 * k]);
         }
-        unsafe { self.ctx.UpdateSubresource(&self.vals, 0, None, v.as_ptr().cast(), 0, 0) };
+        let b = j.bounds().map(|x| x * k);
+        let around = RECT {
+            left: ((b[0] + ox) as i32).clamp(0, self.size.0 as i32),
+            top: ((b[1] + oy) as i32).clamp(0, self.size.1 as i32),
+            right: ((b[2] + ox) as i32 + 1).clamp(0, self.size.0 as i32),
+            bottom: ((b[3] + oy) as i32 + 1).clamp(0, self.size.1 as i32),
+        };
+        unsafe {
+            self.ctx.UpdateSubresource(&self.vals, 0, None, v.as_ptr().cast(), 0, 0);
+            self.ctx.RSSetScissorRects(Some(&[around]));
+        }
     }
 
     /// Copy the part of the screen that lies under the window.
@@ -157,6 +180,7 @@ impl Gpu {
             return;
         }
         let b = D3D11_BOX { left: (c.left - area.left) as u32, top: (c.top - area.top) as u32, front: 0, right: (c.right - area.left) as u32, bottom: (c.bottom - area.top) as u32, back: 1 };
+        self.fresh.set(true);
         unsafe { self.ctx.CopySubresourceRegion(&self.behind, 0, (c.left - on.left) as u32, (c.top - on.top) as u32, 0, screen, 0, Some(&b)) };
     }
 }
