@@ -173,34 +173,9 @@ impl Gpu {
         }
     }
 
-    /// The part of the screen under the window, the way any program can ask for it.
     pub fn fetch(&self, on: RECT) -> Result<()> {
-        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
-            ..Default::default()
-        };
-        unsafe {
-            let screen = GetDC(None);
-            let mem = CreateCompatibleDC(Some(screen));
-            let mut bits = std::ptr::null_mut();
-            let made = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
-            let done = made.and_then(|b| {
-                let was = SelectObject(mem, b.into());
-                let r = BitBlt(mem, 0, 0, w, h, Some(screen), on.left, on.top, SRCCOPY);
-                let _ = GdiFlush();
-                if r.is_ok() && !bits.is_null() {
-                    self.ctx.UpdateSubresource(&self.behind, 0, None, bits, w as u32 * 4, 0);
-                    self.fresh.set(true);
-                }
-                SelectObject(mem, was);
-                let _ = DeleteObject(b.into());
-                r
-            });
-            let _ = DeleteDC(mem);
-            ReleaseDC(None, screen);
-            done
-        }
+        self.fresh.set(true);
+        fetch(&self.ctx, &self.behind, self.size, (on.left, on.top))
     }
     /// Copy the part of the screen that lies under the window.
     pub fn take(&self, screen: &ID3D11Texture2D, on: RECT, area: RECT) {
@@ -236,6 +211,33 @@ impl Gpu {
             self.ctx.Unmap(&self.copy, 0);
         }
         Ok(n)
+    }
+}
+
+/// The part of the screen under the window, the way any program can ask for it.
+pub fn fetch(ctx: &ID3D11DeviceContext, to: &ID3D11Texture2D, size: (u32, u32), (left, top): (i32, i32)) -> Result<()> {
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let info =
+        BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let mut bits = std::ptr::null_mut();
+        let made = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+        let done = made.and_then(|b| {
+            let was = SelectObject(mem, b.into());
+            let r = BitBlt(mem, 0, 0, w, h, Some(screen), left, top, SRCCOPY);
+            let _ = GdiFlush();
+            if r.is_ok() && !bits.is_null() {
+                ctx.UpdateSubresource(to, 0, None, bits, w as u32 * 4, 0);
+            }
+            SelectObject(mem, was);
+            let _ = DeleteObject(b.into());
+            r
+        });
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        done
     }
 }
 

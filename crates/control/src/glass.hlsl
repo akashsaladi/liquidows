@@ -52,23 +52,11 @@ static const float2 TAPS[12] = {
     float2(0.519, 0.767), float2(0.185, -0.893), float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)
 };
 
-float4 ps(float4 pos : SV_Position) : SV_Target {
-    float2 p = pos.xy;
-    int who;
-    float3 whole = all(p, who);
-    float d = whole.x;
-    float4 c = tiles[who], m = more[who], w0 = rest[who];
-    float reach = 16 * scale;
-    if (d > reach) return 0;
-    float inside = saturate(0.5 - d);
-    float k = 1 - saturate(max(d, 0) / reach);
-    float shadow = 0.035 * k * k;
-    if (inside <= 0) return float4(0, 0, 0, shadow);
-
-    float2 n = whole.yz / max(length(whole.yz), 1e-4);
-
+// What is to be seen through the glass at `p`, and the light on its edge. `n` leads out of it, `d` is the way there, `low` half of
+// the shorter side. The control centre and all other glass share this, so that they cannot come to look different.
+float3 through(float2 p, float2 n, float d, float low, float touch) {
     // The edge is a quarter of a circle: steep outside, flat further in.
-    float bevel = max(min(17 * scale, c.w * 0.6), 1);
+    float bevel = max(min(17 * scale, low * 0.6), 1);
     float t = saturate(-d / bevel);
     float steep = 1 - sqrt(saturate(1 - (1 - t) * (1 - t)));
     float2 at = p - n * steep * bevel * 1.5;
@@ -96,9 +84,6 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     g = lerp(g, float3(0.50, 0.78, 0.82), 0.07);
     // White words need something darker than a white page under them.
     g *= lerp(1, 0.62, smoothstep(0.62, 0.95, dot(g, LUMA)));
-    // Light spreads in the glass from where it is touched.
-    float2 f0 = (p - finger.xy) / (78 * scale);
-    float touch = finger.z * exp(-dot(f0, f0));
     g += touch * 0.24;
 
     // Light meets the rim from the upper left and leaves it at the lower right.
@@ -106,7 +91,44 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     float b = (d + 1.0 * scale) / (1.0 * scale);
     float rim = exp(-b * b) * (0.13 + 0.33 * pow(f, 1.4) + touch * 0.35);
     // Partly a white line, partly more light.
-    g = saturate(lerp(g, 1, saturate(rim)) + rim * 0.22);
+    return saturate(lerp(g, 1, saturate(rim)) + rim * 0.22);
+}
+
+// A single pane, drawn into a picture of its own: `tiles[0]` is its middle and half its size on the screen, `more[0].x` its
+// radius, and `finger.xy` the corner of the picture. Whoever shows it cuts it out along the same circle.
+float4 pane(float4 pos : SV_Position) : SV_Target {
+    float2 p = pos.xy + finger.xy;
+    float4 c = tiles[0];
+    float r = min(more[0].x, min(c.z, c.w));
+    float2 v = p - c.xy, side = v < 0 ? -1 : 1, q = abs(v) - c.zw + r;
+    float2 n = q.x > q.y ? float2(side.x, 0) : float2(0, side.y);
+    float d = max(q.x, q.y) - r;
+    if (min(q.x, q.y) > 0) {
+        float l = length(q);
+        n = side * q / l;
+        d = l - r;
+    }
+    return float4(through(p, n, min(d, 0), min(c.z, c.w), 0), 1);
+}
+
+float4 ps(float4 pos : SV_Position) : SV_Target {
+    float2 p = pos.xy;
+    int who;
+    float3 whole = all(p, who);
+    float d = whole.x;
+    float4 c = tiles[who], m = more[who], w0 = rest[who];
+    float reach = 16 * scale;
+    if (d > reach) return 0;
+    float inside = saturate(0.5 - d);
+    float k = 1 - saturate(max(d, 0) / reach);
+    float shadow = 0.035 * k * k;
+    if (inside <= 0) return float4(0, 0, 0, shadow);
+
+    float2 n = whole.yz / max(length(whole.yz), 1e-4);
+
+    // Light spreads in the glass from where it is touched.
+    float2 f0 = (p - finger.xy) / (78 * scale);
+    float3 g = through(p, n, d, c.w, finger.z * exp(-dot(f0, f0)));
     g = lerp(g, 1, m.y * m.z * m.z);
 
     // The words ride on the glass and stretch with it.

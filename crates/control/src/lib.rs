@@ -8,10 +8,12 @@ mod jelly;
 mod live;
 mod model;
 mod paint;
+mod panes;
 
 pub use jelly::{Jelly, Source};
 pub use live::{shot, PACE};
 pub use model::{Act, Foot, Model, Song, Tile};
+pub use panes::{Pane, Panes, Ready};
 
 use live::Do;
 use model::{tile_at, HIGH, ROOM, UNIT, WIDE};
