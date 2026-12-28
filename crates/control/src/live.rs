@@ -19,6 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, PostMessageW};
 pub enum Do {
     /// Somebody may be about to open it.
     Warm,
+    /// Somebody is opening it.
+    Peek,
     Open,
     /// `true`: back into where it came from. Otherwise it only fades, because something takes its place.
     Close(bool),
@@ -28,6 +30,12 @@ pub enum Do {
     End,
 }
 
+/// Words and picture are in place already.
+struct Ahead {
+    at: Instant,
+    /// What the picture adds up to.
+    sum: u64,
+}
 struct Stage {
     g: Gpu,
     chain: IDXGISwapChain2,
@@ -135,6 +143,24 @@ impl Stage {
             self.chain.Present(1, DXGI_PRESENT(0)).ok()
         }
     }
+    fn peek(&self) -> Result<Ahead> {
+        let at = Instant::now();
+        self.g.lay(&shared())?;
+        self.g.fetch(self.on)?;
+        Ok(Ahead { at, sum: self.g.sum()? })
+    }
+    /// Paint and draw everything once where nobody sees it. The first time fonts are loaded and the driver finishes the shader.
+    fn rehearse(&self) -> Result<()> {
+        let m = shared();
+        self.g.lay(&m)?;
+        self.g.shape(&Jelly::new(true, source().unwrap_or_default()), &m);
+        drop(m);
+        unsafe {
+            self.g.draw(&self.chain.GetBuffer(0)?)?;
+            self.g.ctx.Flush();
+        }
+        Ok(())
+    }
 }
 
 /// When each picture of a movement was handed over, in milliseconds since the one before, and how long making it took. For `examples/pace.rs`.
@@ -150,24 +176,34 @@ pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), corner: (bool, bool
     }
     let mut drawn = 0;
     let mut stage: Option<Stage> = None;
+    let mut ahead = None::<Ahead>;
     loop {
         match rx.recv() {
             Err(_) | Ok(Do::End) => return Ok(drawn),
             Ok(Do::Open) => {}
             Ok(Do::Warm) => {
                 if stage.is_none() {
-                    stage = Stage::new(h, scale, panel, corner).ok();
+                    stage = Stage::new(h, scale, panel, corner).and_then(|s| s.rehearse().map(|()| s)).ok();
                 }
                 continue;
             }
-            Ok(_) => continue,
+            Ok(Do::Peek) => {
+                ahead = stage.as_ref().and_then(|s| s.peek().ok());
+                continue;
+            }
+            Ok(_) => {
+                // The words are not right any more.
+                ahead = None;
+                continue;
+            }
         }
+        let mut ahead = ahead.take().filter(|a| a.at.elapsed() < Duration::from_millis(700));
         // The graphics card may have gone away since the last time. Then everything on it is made again.
         for again in [true, false] {
             if stage.is_none() {
                 stage = Some(Stage::new(h, scale, panel, corner)?);
             }
-            match open(stage.as_ref().unwrap(), &rx, &mut drawn) {
+            match open(stage.as_ref().unwrap(), ahead.take(), &rx, &mut drawn) {
                 Ok(true) => break,
                 Ok(false) => return Ok(drawn),
                 Err(e) => {
@@ -188,8 +224,8 @@ pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), corner: (bool, bool
 }
 
 /// From opening to closing. `false` when the program ends.
-fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
-    let (mut dup, mut shown, mut last) = (None::<IDXGIOutputDuplication>, false, 0);
+fn open(s: &Stage, mut ahead: Option<Ahead>, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
+    let (mut dup, mut shown, mut last) = (None::<IDXGIOutputDuplication>, false, ahead.as_ref().map_or(0, |a| a.sum));
     let calm = !liquidows_platform::util::system_look().animations;
     let mut jelly = Jelly::new(calm, source().unwrap_or_default());
     let mut leaving = None::<Instant>;
@@ -198,7 +234,9 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
     let mut then = None::<Instant>;
     // Words that have changed on the way are painted on arrival.
     let mut later = false;
-    s.g.lay(&shared())?;
+    if ahead.is_none() {
+        s.g.lay(&shared())?;
+    }
     let pace = || PACE.lock().unwrap_or_else(|e| e.into_inner());
     pace().clear();
     let mut last_shown = Instant::now();
@@ -207,7 +245,7 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
         loop {
             match rx.try_recv() {
                 Ok(Do::Lay) => lay = true,
-                Ok(Do::Warm) => {}
+                Ok(Do::Warm | Do::Peek) => {}
                 Ok(Do::Open) if leaving.take().is_some() => jelly.turn(false),
                 Ok(Do::Open) => {}
                 Ok(Do::Close(true)) if shown && !calm => {
@@ -245,14 +283,15 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
         }
         // While something moves the glass keeps the picture it has: reading the screen again would hold up the next one.
         let moving = shown && !jelly.still();
-        let changed = (!moving || last == 0) && look(s, &mut dup, &mut last, if moving { 0 } else { 40 })?;
+        let changed = ahead.take().is_some() || !moving && look(s, &mut dup, &mut last, !shown)?;
         // Without a picture of the screen, after a while, it comes anyway.
         let first = !shown && (changed || began.elapsed() > Duration::from_millis(600));
         if first || (shown && (lay || changed || moving)) {
             unsafe { WaitForSingleObjectEx(s.ready, 100, false) };
-            if first && changed {
-                // Windows makes every picture of the screen twice while somebody reads it and this window is left out. Not now.
-                dup = None;
+            // Its window may still be on the way.
+            let asked = Instant::now();
+            while first && !crate::up() && asked.elapsed() < Duration::from_millis(200) {
+                std::thread::sleep(Duration::from_millis(1));
             }
             let work = Instant::now();
             if moving {
@@ -277,27 +316,41 @@ fn open(s: &Stage, rx: &Receiver<Do>, drawn: &mut u32) -> Result<bool> {
 }
 
 /// Wait a moment for the screen to change. Says whether it did behind the panel.
-fn look(s: &Stage, dup: &mut Option<IDXGIOutputDuplication>, last: &mut u64, wait: u32) -> Result<bool> {
-    if s.turned {
-        // Such a screen would be handed over lying down. There is another way, slower, but the right way up.
-        std::thread::sleep(Duration::from_millis(if *last == 0 { 0 } else { 250 }));
+fn look(s: &Stage, dup: &mut Option<IDXGIOutputDuplication>, last: &mut u64, first: bool) -> Result<bool> {
+    let fetch = |last: &mut u64| -> Result<bool> {
         s.g.fetch(s.on)?;
         let sum = s.g.sum()?;
-        return Ok(std::mem::replace(last, sum) != sum);
+        Ok(std::mem::replace(last, sum) != sum)
+    };
+    if first {
+        // Copied, because Windows hands over a picture only when something changes, and on a screen that rests nothing does.
+        // While the screen is locked there is none.
+        return Ok(fetch(last).unwrap_or_else(|_| {
+            std::thread::sleep(Duration::from_millis(30));
+            false
+        }));
+    }
+    if s.turned {
+        // Such a screen would be handed over lying down.
+        std::thread::sleep(Duration::from_millis(250));
+        return fetch(last);
     }
     unsafe {
         let Some(d) = &*dup else {
             // Not possible for a moment while the screen is locked or changes its size.
             match s.out.DuplicateOutput(&s.g.dev) {
-                Ok(d) => *dup = Some(d),
+                Ok(d) => {
+                    *dup = Some(d);
+                    // What has changed since the last time will not be reported.
+                    return fetch(last);
+                }
                 Err(e) if s.g.dev.GetDeviceRemovedReason().is_err() => return Err(e),
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
             }
-            *last = 0;
             return Ok(false);
         };
         let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
-        match d.AcquireNextFrame(wait, &mut info, &mut res) {
+        match d.AcquireNextFrame(40, &mut info, &mut res) {
             Ok(()) => {}
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
             Err(_) => {
@@ -313,7 +366,7 @@ fn look(s: &Stage, dup: &mut Option<IDXGIOutputDuplication>, last: &mut u64, wai
         let mut changed = false;
         // What comes first after the start is empty: nothing has been shown yet, and glass over that would be black.
         let real = info.LastPresentTime != 0;
-        if let (true, Some(r)) = (real && (*last == 0 || touched(d, &info, here)), &res) {
+        if let (true, Some(r)) = (real && touched(d, &info, here), &res) {
             s.g.take(&r.cast()?, on, area);
             let sum = s.g.sum()?;
             changed = sum != *last;

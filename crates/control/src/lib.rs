@@ -1,8 +1,8 @@
 //! The control centre: tiles of clear liquid glass in the right corner of a screen, next to the bar.
 //!
 //! It draws itself, on a thread and in a window of its own, because glass that bends what is behind it
-//! has to see the screen without itself. What a click means is up to whoever opened it. Some time after it
-//! was closed the thread ends and gives back everything it had on the graphics card.
+//! has to see the screen without itself. What a click means is up to whoever opened it. The thread stays
+//! when it is closed, with all it needs on the graphics card, because making that takes longer than anybody wants to wait.
 mod gpu;
 mod jelly;
 mod live;
@@ -37,11 +37,10 @@ pub(crate) const WENT: u32 = WM_APP + 2;
 const TOGGLE: u32 = WM_APP + 3;
 const CLOSE: u32 = WM_APP + 4;
 const REDRAW: u32 = WM_APP + 5;
-const WARM: u32 = WM_APP + 6;
 /// How far from the corner of the screen, in points.
 pub const AWAY: f32 = 12.0;
-/// How long the thread waits for the next time.
-const LINGER: u32 = 20_000;
+
+const PEEK: u32 = WM_APP + 6;
 
 /// How far around the block it comes from the glass may need to draw, in points.
 const SPILL: f32 = 40.0;
@@ -121,6 +120,8 @@ static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
 /// It has made room for one of the pages behind it.
 static YIELDED: Mutex<Option<Instant>> = Mutex::new(None);
 static SHOWN: AtomicBool = AtomicBool::new(false);
+/// Windows has put the window on the screen, so a movement can begin.
+static UP: AtomicBool = AtomicBool::new(false);
 static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -158,6 +159,9 @@ pub fn beyond(front: isize) -> isize {
 
 pub fn shown() -> bool {
     SHOWN.load(SeqCst)
+}
+pub(crate) fn up() -> bool {
+    UP.load(SeqCst)
 }
 /// Change what it shows. A slider that is held knows better.
 pub fn set(f: impl FnOnce(&mut Model)) {
@@ -211,19 +215,26 @@ pub fn toggle(at: Place, before: isize, to: Post) {
     }
     start(&mut host, at, to, true);
 }
-/// It may be opened there in a moment: have everything ready that takes time. Forgotten again if nobody does.
+/// It may be opened there: have everything ready that takes time.
 pub fn warm(at: Place, to: Post) {
     if shown() {
         return;
     }
     let mut host = lock(&HOST);
     if let Some(h) = &*host {
-        if h.at.does_for(&at) && (h.window == 0 || post(h.window, WARM)) {
+        if h.at.does_for(&at) && (h.window == 0 || unsafe { IsWindow(Some(HWND(h.window as _))).as_bool() }) {
             return;
         }
         post(h.window, WM_CLOSE);
     }
     start(&mut host, at, to, false);
+}
+/// The button is down on what opens it: look at the screen already, so that nothing is left to do once it is let go.
+pub fn peek(at: Place, to: Post) {
+    warm(at, to);
+    if let Some(h) = window().filter(|_| !shown()) {
+        post(h, PEEK);
+    }
 }
 /// Takes the place of whatever was there.
 fn start(host: &mut Option<Host>, at: Place, to: Post, open: bool) {
@@ -263,15 +274,17 @@ fn show(h: HWND) {
         let mut m = shared();
         (m.pressed, m.finger) = (None, None);
         drop(m);
+        UP.store(false, SeqCst);
+        // Showing a window takes Windows a while, so the first picture is made meanwhile. It waits for the window, or the
+        // beginning of the movement would not be seen.
+        draw(Do::Open);
         unsafe {
-            let _ = KillTimer(Some(h), 1);
             let _ = SetWindowRgn(h, None, false);
             SetTimer(Some(h), SETTLED, 900, None);
-            // There is nothing in it yet. Showing a window takes Windows a while, and must not eat up the beginning of the movement.
             let _ = ShowWindow(h, SW_SHOW);
+            UP.store(true, SeqCst);
             liquidows_platform::util::foreground(h);
         }
-        draw(Do::Open);
     }
 }
 /// `home`: back into the block. Otherwise something is about to take its place.
@@ -334,14 +347,11 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             TOGGLE => show(h),
             CLOSE => leave(h),
             REDRAW => draw(Do::Lay),
-            WARM if !shown() => {
-                SetTimer(Some(h), 1, LINGER, None);
-            }
+            PEEK => draw(Do::Peek),
             WENT => {
                 // It may have been opened again in the meantime.
                 if !shown() {
                     let _ = ShowWindow(h, SW_HIDE);
-                    SetTimer(Some(h), 1, LINGER, None);
                 }
             }
             WM_TIMER if wp.0 == SETTLED => {
@@ -349,11 +359,6 @@ extern "system" fn on(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if shown() {
                     let (x, y, w, t) = PANEL.get();
                     let _ = SetWindowRgn(h, Some(CreateRectRgn(x, y, x + w as i32, y + t as i32)), false);
-                }
-            }
-            WM_TIMER => {
-                if !shown() {
-                    let _ = DestroyWindow(h);
                 }
             }
             WM_ACTIVATE if wp.0 as u32 & 0xffff == WA_INACTIVE => hide(h, true),
@@ -480,7 +485,6 @@ fn run(turn: u32, at: Place, to: Post) -> Result<()> {
             show(h);
         } else {
             draw(Do::Warm);
-            SetTimer(Some(h), 1, LINGER, None);
         }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {

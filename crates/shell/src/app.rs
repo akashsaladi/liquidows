@@ -79,6 +79,8 @@ pub enum Tick {
     Restyle,
     Display,
     Trim,
+    /// The control centre is made ready, so that it opens at once.
+    Control,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
@@ -721,6 +723,8 @@ impl App {
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
+            Tick::Control if self.screens.is_empty() || liquidows_control::alive() => {}
+            Tick::Control => self.warm_control(0),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -1300,6 +1304,7 @@ impl App {
         // Both take a while to answer, and the panel that shows them should open complete.
         let _ = self.to.light.send(power::Cmd::Refresh);
         let _ = self.to.power.send(power::Pick::Refresh);
+        self.after(Tick::Control, 1500);
         Ok(())
     }
     /// Screens came, went or changed size.

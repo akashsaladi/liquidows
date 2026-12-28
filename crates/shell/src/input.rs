@@ -372,6 +372,9 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        if button == Button::Left && matches!(spot.act, Act::Control) {
+            self.peek_control(n);
+        }
         // A tray right-click hands focus over on release, after the click is confirmed.
         if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
             self.resume_tray_input(h);

@@ -25,15 +25,24 @@ impl App {
         }
         let (x, y) = edge.corner();
         // It runs out of the block that was clicked and back into it. A panel that is open there has closed by then.
-        let from = s.at_rest(&self.st, Island::Status).or_else(|| s.at_rest(&self.st, Island::Pill)).map(|r| {
+        // Laying out the whole bar takes a while, and without a panel everything is at rest anyway.
+        let rest = |i| if self.shown.panel.is_none() { s.island(i) } else { s.at_rest(&self.st, i) };
+        let from = rest(Island::Status).or_else(|| rest(Island::Pill)).map(|r| {
             let px = |v: f32, o: i32| o + (v * scale).round() as i32;
             [px(r.x, m.x), px(r.y, m.y), px(r.right(), m.x), px(r.bottom(), m.y)]
         });
         control::Place { free, left: x == 0.0, low: y == 1.0, scale: m.scale, from }
     }
-    /// Somebody is about to open it: have the window and the graphics card ready.
+    /// Somebody may open it there: have the window and the graphics card ready.
     pub fn warm_control(&self, n: usize) {
+        if !control::alive() {
+            self.feed_control();
+        }
         control::warm(self.control_place(&self.screens[n]), self.link.post(Msg::Control));
+    }
+    /// The button is down on the block, and most likely it will be let go there too.
+    pub fn peek_control(&self, n: usize) {
+        control::peek(self.control_place(&self.screens[n]), self.link.post(Msg::Control));
     }
     /// Open it on that screen, or close it.
     pub fn control(&mut self, monitor: isize) {
@@ -43,7 +52,8 @@ impl App {
         // A panel of ours that is open has taken it from somebody else.
         let front = wins::foreground();
         let before = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
-        if !control::shown() {
+        let opens = !control::shown();
+        if opens {
             self.close(false);
             // A bar that hides comes out for it, so there is a block to come out of. It leaves again once this is closed.
             if self.revealed.is_none() && !self.covered.contains(&id) && self.screen(id).is_some_and(|s| s.side != Side::Here) {
@@ -51,14 +61,21 @@ impl App {
                 self.after(Tick::Look, 400);
                 self.aside();
             }
+            // While its window is there it knows everything already.
+            if !control::alive() {
+                self.feed_control();
+            }
+        }
+        control::toggle(place, before, self.link.post(Msg::Control));
+        if opens {
+            // The screen may be another one than last time.
+            self.feed_control();
             // What Windows does not announce is asked for each time.
             let _ = self.to.net.send(net::Cmd::Devices);
             let _ = self.to.audio.send(audio::Cmd::Refresh);
             let _ = self.to.power.send(power::Pick::Refresh);
             let _ = self.to.light.send(power::Cmd::Refresh);
-            self.feed_control();
         }
-        control::toggle(place, before, self.link.post(Msg::Control));
     }
 
     pub fn feed_control(&self) {
