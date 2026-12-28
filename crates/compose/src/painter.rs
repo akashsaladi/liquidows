@@ -305,7 +305,8 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(e), radiusX: q, radiusY: q }, &b, 1.2, None) }
         }
     }
-    /// The mark of the app: a drop of glass, its tip to the upper right, in which two waters meet.
+    /// The mark of the app: a drop of glass, its tip to the upper right, in which two waters meet. A straight line down the middle
+    /// makes four pieces of it.
     pub fn mark(&self, a: Rect) {
         let k = a.w.min(a.h);
         let a = a.center(k, k);
@@ -324,15 +325,25 @@ impl<'a> Painter<'a> {
                 s.EndFigure(D2D1_FIGURE_END_CLOSED);
             })
         };
-        let part = |by: f32, how: D2D1_COMBINE_MODE| {
-            let cut = below(by)?;
+        let cut = |g: &ID2D1PathGeometry1, by: &ID2D1PathGeometry1, how: D2D1_COMBINE_MODE| {
             self.path(|s| unsafe {
-                let _ = drop.CombineWithGeometry(&cut, how, None, 0.02 * k / 100.0, s);
+                let _ = g.CombineWithGeometry(by, how, None, 0.02 * k / 100.0, s);
             })
         };
         let gap = 0.034;
-        let up = part(-gap, D2D1_COMBINE_MODE_EXCLUDE);
-        let down = part(gap, D2D1_COMBINE_MODE_INTERSECT);
+        // On whole pixels, or it would be a blur in a small icon.
+        let wide = (gap * 2.0 * k * self.scale).round().max(1.0) / self.scale;
+        let left = ((a.x + (k - wide) / 2.0) * self.scale).round() / self.scale;
+        let line = self.path(|s| unsafe {
+            s.BeginFigure(v2(left, a.y - k), D2D1_FIGURE_BEGIN_FILLED);
+            for p in [v2(left + wide, a.y - k), v2(left + wide, a.bottom() + k), v2(left, a.bottom() + k)] {
+                s.AddLine(p);
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        let Some(halves) = line.and_then(|l| cut(&drop, &l, D2D1_COMBINE_MODE_EXCLUDE)) else { return };
+        let up = below(-gap).and_then(|b| cut(&halves, &b, D2D1_COMBINE_MODE_EXCLUDE));
+        let down = below(gap).and_then(|b| cut(&halves, &b, D2D1_COMBINE_MODE_INTERSECT));
         let (tl, br, mid) = ((a.x, a.y), (a.right(), a.bottom()), a.cy());
         let sides = [(up, [(0.0, c0), (0.75, c1), (1.0, c1)], (a.right(), mid)), (down, [(0.0, c1), (0.45, c1.mix(c2, 0.45)), (1.0, c2)], br)];
         for (shape, water, end) in sides {
