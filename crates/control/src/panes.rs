@@ -2,8 +2,13 @@
 //! the screen. The compositor shows it inside the pane and moves both, so nothing here has to keep up with a movement.
 //!
 //! One thread per screen looks at that screen, without our own windows, and draws again what something has changed under.
+//!
+//! A pill that comes out of the edge of the screen is liquid on its way (`pour.rs`). Then it is drawn here for every picture the
+//! screen shows, cut out, and the compositor only has to show it. Once it is at rest the ordinary pane takes over again.
 use crate::gpu::{output, texture};
+use crate::live::{beat, hurry};
 use crate::model::UNIT;
+use crate::pour::{Blob, Pour, MELT};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
@@ -14,6 +19,7 @@ use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::Threading::WaitForSingleObjectEx;
 
 /// A piece of glass on a screen, in pixels from its corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,8 +31,25 @@ pub struct Pane {
     pub h: u32,
     pub radius: f32,
 }
-/// Hears which pane has a new picture: a swap chain, as a raw pointer whose reference goes along.
-pub type Ready = Arc<dyn Fn(u64, usize) + Send + Sync>;
+/// What there is to know about a pane. A swap chain is a raw pointer whose reference goes along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seen {
+    /// It has a picture for its place.
+    Pane(u64, usize),
+    /// It is liquid now, in a picture of its own at this place: left, top, width, height. `Panes::go` lets it flow.
+    Liquid(u64, usize, [i32; 4]),
+    /// There is room for its words.
+    Open(u64),
+    /// It has arrived, or, with `true`, is gone.
+    Done(u64, bool),
+}
+pub type Ready = Arc<dyn Fn(Seen) + Send + Sync>;
+
+enum Tell {
+    Set(Vec<Pane>),
+    Pour { pane: Pane, back: bool, low: bool, rate: f32 },
+    Go(u64),
+}
 
 /// While panes set out for other places, reading the screen would hold them up.
 const MOVING: Duration = Duration::from_millis(450);
@@ -36,32 +59,112 @@ const PACE: Duration = Duration::from_millis(33);
 /// hides comes back many times in that.
 const LINGER: Duration = Duration::from_secs(180);
 
-pub struct Panes(Sender<Vec<Pane>>);
+/// How long to wait for whoever shows the liquid.
+const ANSWER: Duration = Duration::from_millis(150);
+
+pub struct Panes(Sender<Tell>);
 impl Panes {
     /// For the screen that `window` is on, `scale` pixels to a point.
     pub fn new(window: isize, scale: f32, ready: Ready) -> Panes {
         let (tx, rx) = channel();
-        liquidows_platform::util::thread("panes", move || watch(HWND(window as _), scale * UNIT, &rx, &ready));
+        liquidows_platform::util::thread("panes", move || watch(HWND(window as _), scale, &rx, &ready));
         Panes(tx)
     }
     /// All there are now. What is not among them is forgotten.
     pub fn set(&self, all: Vec<Pane>) {
-        let _ = self.0.send(all);
+        let _ = self.0.send(Tell::Set(all));
+    }
+    /// Let this pane run out of the middle of the upper edge of the screen, or the lower one, or back into it. One at a time.
+    pub fn pour(&self, pane: Pane, back: bool, low: bool, rate: f32) {
+        let _ = self.0.send(Tell::Pour { pane, back, low, rate });
+    }
+    /// Its liquid picture is on show.
+    pub fn go(&self, id: u64) {
+        let _ = self.0.send(Tell::Go(id));
     }
 }
 
-fn watch(on: HWND, scale: f32, rx: &Receiver<Vec<Pane>>, ready: &Ready) {
+/// A pane that is liquid.
+struct Flow {
+    pane: Pane,
+    pour: Pour,
+    /// From the lower edge.
+    low: bool,
+    rate: f32,
+    /// The middle it runs out of.
+    x: f32,
+    /// Its picture, what says when the next one is due, and where it is.
+    chain: Option<(IDXGISwapChain2, HANDLE)>,
+    area: [i32; 4],
+    asked: Instant,
+    going: bool,
+    open: bool,
+    then: Option<Instant>,
+}
+impl Drop for Flow {
+    fn drop(&mut self) {
+        if let Some((_, h)) = &self.chain {
+            let _ = unsafe { CloseHandle(*h) };
+        }
+        hurry(false);
+    }
+}
+impl Flow {
+    /// `k`: pixels to a point.
+    fn new(pane: Pane, back: bool, low: bool, rate: f32, size: (u32, u32), k: f32) -> Flow {
+        let x = pane.x as f32 + pane.w as f32 / 2.0;
+        // Room for a pill that grows on the way.
+        let w = (pane.w as f32).max(480.0 * k) + 80.0 * k;
+        let far = if low { size.1 as f32 - pane.y as f32 } else { pane.y as f32 + pane.h as f32 };
+        let h = (far + 34.0 * k).max(112.0 * k).min(size.1 as f32).ceil();
+        let (l, r) = ((x - w / 2.0).max(0.0).floor(), (x + w / 2.0).min(size.0 as f32).ceil());
+        let area = [l as i32, if low { size.1 as i32 - h as i32 } else { 0 }, (r - l) as i32, h as i32];
+        let to = Self::blob(&pane, x, low, size.1, k);
+        Flow { pane, pour: Pour::new(to, back), low, rate, x, chain: None, area, asked: Instant::now(), going: false, open: false, then: None }
+    }
+    /// The pane as the movement sees it: in points from where it comes out.
+    fn blob(p: &Pane, x: f32, low: bool, high: u32, k: f32) -> Blob {
+        let (hw, hh) = (p.w as f32 / 2.0, p.h as f32 / 2.0);
+        let y = p.y as f32 + hh;
+        Blob { x: (p.x as f32 + hw - x) / k, y: if low { high as f32 - y } else { y } / k, hw: hw / k, hh: hh / k, radius: p.radius.min(hw).min(hh) / k }
+    }
+    fn aim(&mut self, p: Pane, high: u32, k: f32) {
+        self.pane = p;
+        self.pour.aim(Self::blob(&p, self.x, self.low, high, k));
+    }
+    /// What the shader has to know.
+    fn values(&self, size: (u32, u32), k: f32) -> [f32; 12 + 12 * 16] {
+        let mut v = [0f32; 12 + 12 * 16];
+        let [d, h] = self.pour.look();
+        let two = h.hw > 0.5;
+        v[..4].copy_from_slice(&[size.0 as f32, size.1 as f32, k * UNIT, 1.0 + two as u8 as f32]);
+        // What is only beginning to hold it does not pull yet.
+        v[4..8].copy_from_slice(&[self.area[0] as f32, self.area[1] as f32, 0.0, MELT * k * (h.hw / 10.0).min(1.0)]);
+        for (i, b) in [d, h].into_iter().enumerate() {
+            let y = if self.low { size.1 as f32 - b.y * k } else { b.y * k };
+            v[8 + i * 4..][..4].copy_from_slice(&[self.x + b.x * k, y, b.hw * k, b.hh * k]);
+            v[8 + (16 + i) * 4] = b.radius * k;
+        }
+        v
+    }
+}
+
+fn watch(on: HWND, points: f32, rx: &Receiver<Tell>, ready: &Ready) {
+    let scale = points * UNIT;
+    let mut flow: Option<Flow> = None;
+    let mut waiting: Vec<Tell> = vec![];
+    let mut size = (0, 0);
     let mut panes: Vec<Pane> = vec![];
     let mut eye: Option<Eye> = None;
     let mut failed = 0;
     loop {
         // Nothing is on show: nothing runs.
-        if panes.is_empty() {
+        if panes.is_empty() && flow.is_none() {
             if let Some(e) = &mut eye {
                 e.close();
             }
             match rx.recv_timeout(if eye.is_some() { LINGER } else { Duration::from_secs(1 << 30) }) {
-                Ok(p) => panes = p,
+                Ok(t) => waiting.push(t),
                 Err(RecvTimeoutError::Timeout) => {
                     eye = None;
                     continue;
@@ -71,24 +174,67 @@ fn watch(on: HWND, scale: f32, rx: &Receiver<Vec<Pane>>, ready: &Ready) {
         }
         loop {
             match rx.try_recv() {
-                Ok(p) => panes = p,
+                Ok(t) => waiting.push(t),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
-        if panes.is_empty() {
+        for t in waiting.drain(..) {
+            match t {
+                Tell::Set(p) => {
+                    panes = p;
+                    if let Some(f) = flow.as_mut().filter(|f| !f.pour.back()) {
+                        if let Some(p) = panes.iter().find(|p| p.id == f.pane.id) {
+                            f.aim(*p, size.1, points);
+                        }
+                    }
+                }
+                Tell::Pour { pane, back, low, rate } => match &mut flow {
+                    Some(f) if f.pane.id == pane.id => {
+                        f.pour.turn(back);
+                        (f.rate, f.open) = (rate, false);
+                        if !back {
+                            f.aim(pane, size.1, points);
+                        }
+                    }
+                    _ => {
+                        if size == (0, 0) {
+                            size = output(on).map_or((0, 0), |(_, _, a)| ((a.right - a.left) as u32, (a.bottom - a.top) as u32));
+                        }
+                        hurry(true);
+                        flow = Some(Flow::new(pane, back, low, rate, size, points));
+                    }
+                },
+                Tell::Go(id) => {
+                    if let Some(f) = flow.as_mut().filter(|f| f.pane.id == id) {
+                        f.going = true;
+                    }
+                }
+            }
+        }
+        if panes.is_empty() && flow.is_none() {
             continue;
         }
-        let r = match &mut eye {
-            Some(e) => e.turn(&panes, ready),
-            None => Eye::new(on, scale).map(|e| eye = Some(e)),
+        let mut done = None;
+        let r = match (&mut eye, &mut flow) {
+            (Some(e), Some(f)) => e.flow(f, &panes, points, ready).map(|end| done = end.then_some(Seen::Done(f.pane.id, f.pour.back()))),
+            (Some(e), None) => e.turn(&panes, ready),
+            (None, _) => Eye::new(on, scale).map(|e| eye = Some(e)),
         };
+        if let Some(s) = done {
+            ready(s);
+            flow = None;
+        }
         match r {
             Ok(()) => failed = 0,
             Err(e) => {
                 // The card went away, or the screen did. Later it may work again.
                 eprintln!("glass: {e}");
                 eye = None;
+                // Then it is simply there, or gone.
+                if let Some(f) = flow.take() {
+                    ready(Seen::Done(f.pane.id, f.pour.back()));
+                }
                 failed += 1;
                 std::thread::sleep(Duration::from_millis(200 * failed.min(50)));
             }
@@ -105,6 +251,9 @@ struct Eye {
     ctx: ID3D11DeviceContext,
     behind: ID3D11Texture2D,
     seen: ID3D11ShaderResourceView,
+    /// The shaders for a pane at rest and for a liquid one.
+    still: Option<ID3D11PixelShader>,
+    drip: Option<ID3D11PixelShader>,
     /// A smaller copy where the processor can read it.
     small: ID3D11Texture2D,
     vals: ID3D11Buffer,
@@ -114,6 +263,8 @@ struct Eye {
     corner: (i32, i32),
     turned: bool,
     scale: f32,
+    /// Seconds from one picture of the screen to the next.
+    beat: f32,
     dup: Option<IDXGIOutputDuplication>,
     /// There is a picture of the screen.
     open: bool,
@@ -153,10 +304,11 @@ impl Eye {
             let bind = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32;
             let behind = texture(&dev, size, LEVEL + 2, D3D11_USAGE_DEFAULT, bind, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32)?;
             let small = texture(&dev, ((size.0 >> LEVEL).max(1), (size.1 >> LEVEL).max(1)), 1, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32, 0)?;
-            let (mut seen, mut vs, mut ps, mut smp, mut vals, mut raster) = (None, None, None, None, None, None);
+            let (mut seen, mut vs, mut ps, mut drip, mut smp, mut vals, mut raster) = (None, None, None, None, None, None, None);
             dev.CreateShaderResourceView(&behind, None, Some(&mut seen))?;
             dev.CreateVertexShader(include_bytes!(concat!(env!("OUT_DIR"), "/vs.cso")), None, Some(&mut vs))?;
             dev.CreatePixelShader(include_bytes!(concat!(env!("OUT_DIR"), "/pane.cso")), None, Some(&mut ps))?;
+            dev.CreatePixelShader(include_bytes!(concat!(env!("OUT_DIR"), "/drip.cso")), None, Some(&mut drip))?;
             let clamp = D3D11_TEXTURE_ADDRESS_CLAMP;
             dev.CreateSamplerState(
                 &D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: clamp, AddressV: clamp, AddressW: clamp, MaxLOD: f32::MAX, ..Default::default() },
@@ -177,8 +329,11 @@ impl Eye {
             let old = Instant::now() - Duration::from_secs(1);
             Ok(Eye {
                 make: adapter.GetParent()?,
+                beat: beat(&out),
                 behind,
                 seen: seen.unwrap(),
+                still: ps,
+                drip,
                 small,
                 vals,
                 out,
@@ -238,6 +393,61 @@ impl Eye {
         }
         self.sums = now;
         Ok(())
+    }
+
+    /// The next picture of a liquid pane. Says whether that was the last.
+    fn flow(&mut self, f: &mut Flow, panes: &[Pane], k: f32, ready: &Ready) -> Result<bool> {
+        if !self.open {
+            if !self.look()? {
+                return Ok(false);
+            }
+            self.open = true;
+        }
+        // What is at rest beside it, and its own picture for the time after.
+        for p in panes {
+            if self.shown.get(&p.id).is_none_or(|s| s.pane != *p) {
+                self.draw(p, ready)?;
+            }
+        }
+        // Reading the screen would hold it up.
+        self.dup = None;
+        let Some((chain, due)) = f.chain.clone() else {
+            let d = DXGI_SWAP_CHAIN_DESC1 {
+                Width: f.area[2] as u32,
+                Height: f.area[3] as u32,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 3,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
+                ..Default::default()
+            };
+            let chain: IDXGISwapChain2 = unsafe { self.make.CreateSwapChainForComposition(&self.dev, &d, None)?.cast()? };
+            unsafe { chain.SetMaximumFrameLatency(1)? };
+            f.chain = Some((chain.clone(), unsafe { chain.GetFrameLatencyWaitableObject() }));
+            self.paint(&chain.cast()?, &self.drip, &f.values(self.size, k), (f.area[2] as u32, f.area[3] as u32))?;
+            unsafe { chain.Present(1, DXGI_PRESENT(0)).ok()? };
+            f.asked = Instant::now();
+            ready(Seen::Liquid(f.pane.id, chain.into_raw() as usize, f.area));
+            return Ok(false);
+        };
+        if !f.going && f.asked.elapsed() < ANSWER {
+            std::thread::sleep(Duration::from_millis(2));
+            return Ok(false);
+        }
+        unsafe { WaitForSingleObjectEx(due, 100, false) };
+        // By whole beats of the screen, whenever this thread gets its turn.
+        let beats = f.then.map_or(1.0, |t| (t.elapsed().as_secs_f32() / self.beat).round().clamp(1.0, 3.0));
+        f.then = Some(Instant::now());
+        f.pour.step(beats * self.beat * f.rate);
+        self.paint(&chain.cast()?, &self.drip, &f.values(self.size, k), (f.area[2] as u32, f.area[3] as u32))?;
+        unsafe { chain.Present(1, DXGI_PRESENT(0)).ok()? };
+        if f.pour.open() && !std::mem::replace(&mut f.open, true) {
+            ready(Seen::Open(f.pane.id));
+        }
+        Ok(f.pour.done())
     }
 
     /// Whether there is a new picture of the screen.
@@ -344,22 +554,78 @@ impl Eye {
         let half = (p.w as f32 / 2.0, p.h as f32 / 2.0);
         v[8..12].copy_from_slice(&[p.x as f32 + half.0, p.y as f32 + half.1, half.0, half.1]);
         v[8 + 16 * 4] = p.radius;
+        self.paint(&chain, &self.still, &v, (p.w, p.h))?;
+        unsafe { chain.Present(0, DXGI_PRESENT(0)).ok()? };
+        if !fits {
+            ready(Seen::Pane(p.id, chain.clone().into_raw() as usize));
+        }
+        self.shown.insert(p.id, Shown { pane: *p, chain });
+        Ok(())
+    }
+    /// Draw glass into the next picture of a swap chain.
+    fn paint(&self, chain: &IDXGISwapChain1, with: &Option<ID3D11PixelShader>, v: &[f32], (w, h): (u32, u32)) -> Result<()> {
+        self.paint_on(&unsafe { chain.GetBuffer(0)? }, with, v, (w, h))
+    }
+    fn paint_on(&self, back: &ID3D11Texture2D, with: &Option<ID3D11PixelShader>, v: &[f32], (w, h): (u32, u32)) -> Result<()> {
         unsafe {
-            let (back, mut target): (ID3D11Texture2D, _) = (chain.GetBuffer(0)?, None);
-            self.dev.CreateRenderTargetView(&back, None, Some(&mut target))?;
+            let mut target = None;
+            self.dev.CreateRenderTargetView(back, None, Some(&mut target))?;
             self.ctx.UpdateSubresource(&self.vals, 0, None, v.as_ptr().cast(), 0, 0);
-            self.ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: p.w as f32, Height: p.h as f32, MaxDepth: 1.0, ..Default::default() }]));
+            self.ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: w as f32, Height: h as f32, MaxDepth: 1.0, ..Default::default() }]));
+            self.ctx.PSSetShader(with.as_ref(), None);
             self.ctx.PSSetShaderResources(0, Some(&[Some(self.seen.clone())]));
             self.ctx.OMSetRenderTargets(Some(&[target]), None);
             self.ctx.Draw(3, 0);
             self.ctx.OMSetRenderTargets(None, None);
             self.ctx.PSSetShaderResources(0, Some(&[None]));
-            chain.Present(0, DXGI_PRESENT(0)).ok()?;
         }
-        if !fits {
-            ready(p.id, chain.clone().into_raw() as usize);
-        }
-        self.shown.insert(p.id, Shown { pane: *p, chain });
         Ok(())
     }
+}
+
+/// The liquid at some moments of its way, over a picture that has its width and height in front of its pixels. For looking at it.
+pub fn film(over: &str, file: &str, pane: Pane, back: bool, k: f32, at: &[f32]) -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+    let bg = std::fs::read(over).map_err(|_| E_FAIL)?;
+    let num = |i: usize| bg.get(i..i + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    let size = (num(0), num(4));
+    let mut e = Eye::new(unsafe { GetDesktopWindow() }, k * UNIT)?;
+    if e.size != size {
+        return Err(E_INVALIDARG.into());
+    }
+    unsafe {
+        e.ctx.UpdateSubresource(&e.behind, 0, None, bg[8..].as_ptr().cast(), size.0 * 4, 0);
+        e.ctx.GenerateMips(&e.seen);
+    }
+    e.open = true;
+    let mut f = Flow::new(pane, back, false, 1.0, size, k);
+    let (w, h) = (f.area[2] as usize, f.area[3] as usize);
+    let (mut out, mut t) = (vec![], 0.0);
+    for to in at {
+        while t < *to {
+            f.pour.step(1.0 / 120.0);
+            t += 1.0 / 120.0;
+        }
+        let of = (w as u32, h as u32);
+        unsafe {
+            let tex = texture(&e.dev, of, 1, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0, 0)?;
+            e.paint_on(&tex, &e.drip, &f.values(size, k), of)?;
+            let read = texture(&e.dev, of, 1, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32, 0)?;
+            e.ctx.CopyResource(&read, &tex);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            e.ctx.Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            for y in 0..h {
+                let row = std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w * 4);
+                let from = 8 + ((y + f.area[1] as usize) * size.0 as usize + f.area[0] as usize) * 4;
+                for (o, p) in bg[from..from + w * 4].as_chunks::<4>().0.iter().zip(row.as_chunks::<4>().0) {
+                    out.extend((0..3).map(|c| (p[c] as u32 + o[c] as u32 * (255 - p[3] as u32) / 255).min(255) as u8).chain([255]));
+                }
+            }
+            e.ctx.Unmap(&read, 0);
+        }
+    }
+    let mut all = (w as u32).to_le_bytes().to_vec();
+    all.extend(((h * at.len()) as u32).to_le_bytes());
+    all.extend(out);
+    std::fs::write(file, all).map_err(|_| E_FAIL.into())
 }

@@ -40,6 +40,14 @@ impl Carrier {
         self.gone.set(Some(Instant::now()));
         fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
     }
+    /// In its place, at once.
+    pub fn here(&self) -> Result<()> {
+        self.gone.set(None);
+        go(&self.visual, h!("Offset.X"), None, 0.0, None, Duration::ZERO)?;
+        go(&self.visual, h!("Offset.Y"), None, 0.0, None, Duration::ZERO)?;
+        scale(&self.visual, None, 1.0, None, Duration::ZERO)?;
+        fade(&self.visual, None, 1.0, Duration::ZERO, Duration::ZERO)
+    }
     /// Come from there to where it belongs. If it has not quite left yet, it just turns around.
     pub fn enter(&self, from: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         let hidden = self.gone.take().is_some_and(|t| Instant::now() >= t);

@@ -7,7 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/glass.hlsl");
     let src = fs::read("src/glass.hlsl").unwrap();
     let out = env::var("OUT_DIR").unwrap();
-    for (entry, target, file) in [("vs\0", "vs_5_0\0", "vs.cso"), ("ps\0", "ps_5_0\0", "ps.cso"), ("pane\0", "ps_5_0\0", "pane.cso")] {
+    for (entry, target, file) in [("vs\0", "vs_5_0\0", "vs.cso"), ("ps\0", "ps_5_0\0", "ps.cso"), ("pane\0", "ps_5_0\0", "pane.cso"), ("drip\0", "ps_5_0\0", "drip.cso")] {
         let (mut code, mut err) = (None, None);
         let r = unsafe {
             D3DCompile(src.as_ptr().cast(), src.len(), PCSTR::null(), None, None, PCSTR(entry.as_ptr()), PCSTR(target.as_ptr()), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut code, Some(&mut err))

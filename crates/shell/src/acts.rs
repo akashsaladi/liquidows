@@ -214,9 +214,31 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
-                self.dismiss(id);
+                let own = note.as_ref().is_some_and(|n| n.link.is_none() && n.launch.is_some());
+                if own {
+                    self.forget(id);
+                } else {
+                    self.dismiss(id);
+                }
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    // What it is about only its program knows, so it gets back what it wrote there.
+                    Some(n) if n.launch.is_some() && !n.aumid.is_empty() => {
+                        let sender = self.st.sender(&n);
+                        self.expect();
+                        self.close(false);
+                        let (link, notes) = (self.link.clone(), self.to.notes.clone());
+                        util::thread("open", move || {
+                            if !liquidows_platform::activate::open(&n.aumid, n.launch.as_deref().unwrap_or_default()) {
+                                link.send(crate::jobs::Msg::Sender(sender));
+                            }
+                            // Some programs look for it there once more before they open it.
+                            std::thread::sleep(Duration::from_millis(1500));
+                            if let Some(n) = notes {
+                                let _ = n.send(notify::Cmd::Remove(id));
+                            }
+                        });
+                    }
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -453,7 +475,7 @@ impl App {
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = liquidows_core::tasks::to_show(&all, self.st.active) else {
@@ -482,6 +504,12 @@ impl App {
     fn dismiss(&mut self, id: u32) {
         if id != 0 {
             self.to.notes(notify::Cmd::Remove(id));
+        }
+        self.forget(id);
+    }
+    /// Show it no more, but leave it with Windows.
+    fn forget(&mut self, id: u32) {
+        if id != 0 {
             self.st.notes.retain(|n| n.id != id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {

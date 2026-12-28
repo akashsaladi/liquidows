@@ -9,20 +9,23 @@ const MELT: f32 = 34.0;
 pub struct Bob {
     pub x: f32,
     v: f32,
-    to: f32,
+    pub to: f32,
 }
 impl Bob {
-    fn at(x: f32) -> Bob {
+    pub fn at(x: f32) -> Bob {
         Bob { x, v: 0.0, to: x }
     }
-    fn step(&mut self, dt: f32, omega: f32, zeta: f32) {
+    pub fn step(&mut self, dt: f32, omega: f32, zeta: f32) {
         self.v += (omega * omega * (self.to - self.x) - 2.0 * zeta * omega * self.v) * dt;
         self.x += self.v * dt;
     }
-    fn still(&self) -> bool {
+    pub fn speed(&self) -> f32 {
+        self.v
+    }
+    pub fn still(&self) -> bool {
         (self.x - self.to).abs() < 0.002 && self.v.abs() < 0.02
     }
-    fn rest(&mut self) {
+    pub fn rest(&mut self) {
         (self.x, self.v) = (self.to, 0.0);
     }
 }

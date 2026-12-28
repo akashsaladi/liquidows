@@ -197,6 +197,14 @@ impl Motion {
     pub fn emerge(&self, near: f32) -> Option<Spring> {
         self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
     }
+    /// How fast a pill runs out of the edge like a drop, 1 being as it was made. Not at all for those who like it calm.
+    pub fn pour(&self) -> Option<f32> {
+        (!self.reduced && self.style != Style::Calm).then_some(match self.speed {
+            Speed::Relaxed => 0.72,
+            Speed::Normal => 0.88,
+            Speed::Snappy => 1.05,
+        })
+    }
     /// Going back over it.
     pub fn sink(&self) -> Option<Spring> {
         self.spring(24.0, 1.0)

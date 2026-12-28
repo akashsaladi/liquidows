@@ -71,6 +71,26 @@ pub fn link(xml: &str) -> Option<String> {
     }
     attr(tag, "launch").filter(|l| is_link(l))
 }
+/// What its own program wants to hear when somebody clicks it.
+pub fn launch(xml: &str) -> Option<String> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    let tag = &rest[..end_of_tag(rest)?];
+    let own = tag.starts_with(char::is_whitespace) && !attr(tag, "activationType").is_some_and(|t| t.eq_ignore_ascii_case("protocol"));
+    attr(tag, "launch").filter(|l| own && !l.is_empty())
+}
+/// Who takes the clicks on the notifications of an app, from the manifest of its package.
+pub fn activator<'a>(manifest: &'a str, app: &str) -> Option<&'a str> {
+    let mut rest = manifest;
+    while let Some(i) = rest.find("<Application ") {
+        rest = &rest[i + 12..];
+        let end = rest.find("</Application>").unwrap_or(rest.len());
+        if attr(&rest[..end_of_tag(rest)?], "Id").as_deref() == Some(app) {
+            let v = rest[..end].split_once("ToastActivatorCLSID=\"")?.1;
+            return v.split_once('"').map(|v| v.0);
+        }
+    }
+    None
+}
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
@@ -167,6 +187,12 @@ mod tests {
     #[test]
     fn finds_where_a_click_leads() {
         let to = |l: &str| Some(l.to_string());
+        assert_eq!(launch(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), None);
+        assert_eq!(launch(r#"<toast launch="chat=a&amp;b=2"><visual/></toast>"#).as_deref(), Some("chat=a&b=2"));
+        assert_eq!(launch(r#"<toast activationType="foreground" launch="x"/>"#).as_deref(), Some("x"));
+        assert_eq!((launch("<toast/>"), launch("<toast launch=''/>"), launch("<toasts launch='x'/>")), (None, None, None));
+        let m = r#"<Applications><Application Id="One"><x/></Application><Application Id="App" Executable="a.exe"><E><T ToastActivatorCLSID="50832ad8-226c"/></E></Application></Applications>"#;
+        assert_eq!((activator(m, "App"), activator(m, "One"), activator(m, "Two")), (Some("50832ad8-226c"), None, None));
         assert_eq!(link(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
         assert_eq!(link("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
         for x in [

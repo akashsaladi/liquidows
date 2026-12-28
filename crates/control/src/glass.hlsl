@@ -94,21 +94,43 @@ float3 through(float2 p, float2 n, float d, float low, float touch) {
     return saturate(lerp(g, 1, saturate(rim)) + rim * 0.22);
 }
 
+// Distance to a box with round corners, and the way out of it.
+float3 box(float2 p, float4 c, float r) {
+    r = min(r, min(c.z, c.w));
+    float2 v = p - c.xy, side = v < 0 ? -1 : 1, q = abs(v) - c.zw + r;
+    if (min(q.x, q.y) > 0) {
+        float l = length(q);
+        return float3(l - r, side * q / l);
+    }
+    return float3(max(q.x, q.y) - r, q.x > q.y ? float2(side.x, 0) : float2(0, side.y));
+}
+
 // A single pane, drawn into a picture of its own: `tiles[0]` is its middle and half its size on the screen, `more[0].x` its
 // radius, and `finger.xy` the corner of the picture. Whoever shows it cuts it out along the same circle.
 float4 pane(float4 pos : SV_Position) : SV_Target {
     float2 p = pos.xy + finger.xy;
     float4 c = tiles[0];
-    float r = min(more[0].x, min(c.z, c.w));
-    float2 v = p - c.xy, side = v < 0 ? -1 : 1, q = abs(v) - c.zw + r;
-    float2 n = q.x > q.y ? float2(side.x, 0) : float2(0, side.y);
-    float d = max(q.x, q.y) - r;
-    if (min(q.x, q.y) > 0) {
-        float l = length(q);
-        n = side * q / l;
-        d = l - r;
+    float3 d = box(p, c, more[0].x);
+    return float4(through(p, d.yz, min(d.x, 0), min(c.z, c.w), 0), 1);
+}
+
+// The same pane while it is liquid, cut out here: `tiles[1]` is what it hangs on, if there are two, and within `finger.w` they
+// melt together. At rest it is the pane above to the pixel, so the one can take the place of the other.
+float4 drip(float4 pos : SV_Position) : SV_Target {
+    float2 p = pos.xy + finger.xy;
+    float4 c = tiles[0];
+    float3 d = box(p, c, more[0].x);
+    if (count > 1.5) {
+        float melt = max(finger.w, 0.001);
+        float3 e = box(p, tiles[1], more[1].x);
+        float h = saturate(0.5 + 0.5 * (d.x - e.x) / melt);
+        d = lerp(d, e, h);
+        d.x -= melt * h * (1 - h);
+        d.yz /= max(length(d.yz), 1e-4);
     }
-    return float4(through(p, n, min(d, 0), min(c.z, c.w), 0), 1);
+    float inside = saturate(0.5 - d.x);
+    if (inside <= 0) return 0;
+    return float4(through(p, d.yz, min(d.x, 0), min(c.z, c.w), 0) * inside, inside);
 }
 
 float4 ps(float4 pos : SV_Position) : SV_Target {

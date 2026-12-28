@@ -62,7 +62,7 @@ impl Drop for Stage {
 }
 
 /// How long this screen shows a picture.
-fn beat(out: &IDXGIOutput1) -> f32 {
+pub(crate) fn beat(out: &IDXGIOutput1) -> f32 {
     let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
     let own = unsafe { out.GetDesc().is_ok_and(|d| EnumDisplaySettingsW(PCWSTR(d.DeviceName.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool()) };
     // 0 and 1 stand for whatever the hardware does.
@@ -166,14 +166,19 @@ impl Stage {
 /// When each picture of a movement was handed over, in milliseconds since the one before, and how long making it took. For `examples/pace.rs`.
 pub static PACE: std::sync::Mutex<Vec<(f32, f32)>> = std::sync::Mutex::new(Vec::new());
 
+/// Pictures that come late are seen, so neither saving power nor other work comes first on this thread.
+pub(crate) fn hurry(on: bool) {
+    unsafe {
+        let control = if on { THREAD_POWER_THROTTLING_EXECUTION_SPEED } else { 0 };
+        let p = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: control, StateMask: 0 };
+        let _ = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &p as *const _ as _, size_of_val(&p) as u32);
+        let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_HIGHEST } else { THREAD_PRIORITY_NORMAL });
+    }
+}
+
 /// Runs until the other end of `rx` is gone. Returns how often the glass was drawn.
 pub fn run(h: HWND, scale: f32, panel: (i32, i32, u32, u32), corner: (bool, bool), rx: Receiver<Do>) -> Result<u32> {
-    // Pictures that come late are seen, so neither saving power nor other work comes first here.
-    unsafe {
-        let p = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED, StateMask: 0 };
-        let _ = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &p as *const _ as _, size_of_val(&p) as u32);
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    }
+    hurry(true);
     let mut drawn = 0;
     let mut stage: Option<Stage> = None;
     let mut ahead = None::<Ahead>;

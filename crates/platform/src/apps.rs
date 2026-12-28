@@ -535,6 +535,28 @@ fn wait_loop(mut sources: Vec<Source>, stop: Option<HANDLE>, post: Post<()>) {
     }
 }
 
+/// The folder a packaged app is in.
+pub fn package_place(id: &str) -> Option<String> {
+    let i: IShellItem2 = unsafe { SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).ok()? };
+    Some(prop(&i, &PACKAGE_PLACE)).filter(|p| !p.is_empty())
+}
+/// All shortcuts of the start menu.
+pub fn start_menu() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [&FOLDERID_StartMenu, &FOLDERID_CommonStartMenu].into_iter().filter_map(known_dir).collect();
+    let mut out = vec![];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            match e.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(p),
+                _ if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) => out.push(p),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// Reports whenever apps are installed or removed; sleeps in between.
 pub fn watch(post: Post<()>) {
     crate::util::thread("apps-watch", move || {

@@ -2,7 +2,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use liquidows_core::looks::Looks;
-use liquidows_core::toast::{face, lines, link, Face};
+use liquidows_core::toast::{face, launch, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -25,6 +25,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// What it tells its own program when it is clicked: which chat, which page.
+    pub launch: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -78,6 +80,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            launch: launch(&xml),
         });
     }
     Some(out)
@@ -105,6 +108,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        launch: None,
     })
 }
 

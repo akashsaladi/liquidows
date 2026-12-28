@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
+use windows::UI::Composition::SpriteVisual;
 use windows::UI::Composition::*;
 
 /// Something open on a screen.
@@ -137,6 +138,17 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// A pill that is liquid, and drawn by `Panes`.
+struct Flow {
+    id: u64,
+    back: bool,
+    picture: Option<SpriteVisual>,
+    /// If nothing has been heard until then, it is taken to have arrived.
+    until: Instant,
+}
+/// More than it ever takes, also when the graphics card has to be woken.
+const FLOW: Duration = Duration::from_millis(2600);
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -185,6 +197,9 @@ pub struct Overlay {
     /// Looks at the screen for our glass, and what it was told last.
     panes: Option<Panes>,
     told: Vec<Pane>,
+    /// The pill while it runs out of the edge or back, and what is still to be cleared away after that.
+    flow: Option<Flow>,
+    dried: Vec<(SpriteVisual, Instant)>,
     /// The pill is out without the others, so it takes the middle of the screen.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
@@ -192,6 +207,12 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+}
+
+/// Where a piece of glass is, or will be in a moment. `k`: pixels to a unit.
+fn pane(s: &Surface, k: f32) -> Pane {
+    let r = px(s.rect, k);
+    Pane { id: s.id, x: r.x as i32, y: r.y as i32, w: r.w.max(1.0) as u32, h: r.h.max(1.0) as u32, radius: views::radius(&s.what, s.rect) * k }
 }
 
 impl Overlay {
@@ -253,6 +274,8 @@ impl Overlay {
             apart: st.cfg.bar.edge == Edge::Setup,
             panes: None,
             told: vec![],
+            flow: None,
+            dried: vec![],
             alone: false,
             unseen: false,
             kept_off: false,
@@ -284,6 +307,7 @@ impl Overlay {
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, ready: Ready) -> Result<()> {
         let lens = st.bar_pal.bare && !solid && wall.is_none();
         if lens != self.panes.is_some() {
+            self.dry();
             win::unseen(self.show, lens);
             self.panes = lens.then(|| Panes::new(self.show, self.m.scale, ready));
             self.told.clear();
@@ -337,18 +361,104 @@ impl Overlay {
         let Some(p) = &self.panes else { return };
         let k = self.scale;
         let bar = self.bar.iter().filter(|b| self.shows(b.0)).map(|b| &b.1);
-        let all: Vec<_> = bar
-            .chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten())
-            .filter(|s| !s.closed)
-            .map(|s| {
-                let r = px(s.rect, k);
-                Pane { id: s.id, x: r.x as i32, y: r.y as i32, w: r.w.max(1.0) as u32, h: r.h.max(1.0) as u32, radius: views::radius(&s.what, s.rect) * k }
-            })
-            .collect();
+        let all: Vec<_> = bar.chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()).filter(|s| !s.closed).map(|s| pane(s, k)).collect();
         if all != self.told {
             p.set(all.clone());
             self.told = all;
         }
+    }
+    /// Let the pill run out of the edge like a drop, or back into it.
+    fn pour(&mut self, st: &State, motion: Motion, back: bool, rate: f32) {
+        let (Some(p), Some(s)) = (&self.panes, self.bar.iter().find(|b| b.0 == Island::Pill).map(|b| &b.1)) else { return };
+        let edge = st.cfg.bar.edge.of(Island::Pill);
+        let _ = if back {
+            s.glass.words(false, motion.content_out())
+        } else {
+            let carrier = self.carriers.iter().find(|c| c.0 == Island::Pill).map(|c| &c.1);
+            s.glass.wet(true).and_then(|_| s.glass.words(false, Duration::ZERO)).and_then(|_| carrier.map_or(Ok(()), |c| c.here()))
+        };
+        p.pour(pane(s, self.scale), back, edge.far(), rate);
+        let picture = self.flow.take().and_then(|f| f.picture);
+        self.flow = Some(Flow { id: s.id, back, picture, until: Instant::now() + FLOW });
+    }
+    fn pill(&self) -> Option<(&Surface, &Carrier)> {
+        Some((&self.bar.iter().find(|b| b.0 == Island::Pill)?.1, &self.carriers.iter().find(|c| c.0 == Island::Pill)?.1))
+    }
+    /// There is a picture of the liquid. It takes the place of the glass.
+    pub fn flows(&mut self, id: u64, chain: &windows::core::IUnknown, [x, y, w, h]: [i32; 4]) {
+        let Some(f) = self.flow.as_ref().filter(|f| f.id == id) else { return };
+        let (old, back) = (f.picture.clone(), f.back);
+        let show = || -> Result<SpriteVisual> {
+            let v = self.gfx.compositor.CreateSpriteVisual()?;
+            v.SetSize(windows_numerics::Vector2 { X: w as f32, Y: h as f32 })?;
+            v.SetOffset(windows_numerics::Vector3 { X: x as f32, Y: y as f32, Z: 0.0 })?;
+            v.SetBrush(&self.gfx.picture(chain)?)?;
+            let kids = self.bars.Children()?;
+            if let Some(o) = &old {
+                kids.Remove(o)?;
+            }
+            if let Some((s, c)) = self.pill() {
+                // Its words lie above.
+                kids.InsertBelow(&v, &c.visual)?;
+                if back {
+                    s.glass.wet(true)?;
+                }
+            }
+            Ok(v)
+        };
+        let v = show();
+        if let Some(p) = &self.panes {
+            p.go(id);
+        }
+        match v {
+            Ok(v) => self.flow.as_mut().unwrap().picture = Some(v),
+            Err(e) => {
+                eprintln!("glass: {e}");
+                self.dry();
+            }
+        }
+    }
+    /// The drop is open wide enough for what it says.
+    pub fn opens(&self, id: u64, motion: Motion) {
+        if self.flow.as_ref().is_some_and(|f| f.id == id && !f.back) {
+            if let Some((s, _)) = self.pill() {
+                let _ = s.glass.words(true, motion.content_in());
+            }
+        }
+    }
+    /// The liquid is at rest. Says whether something has to be painted that waited for it.
+    pub fn arrives(&mut self, id: u64, back: bool) -> bool {
+        if !self.flow.as_ref().is_some_and(|f| f.id == id && f.back == back) {
+            return false;
+        }
+        if back {
+            self.dry();
+            if self.gone() {
+                self.hide_at = Some(Instant::now() + Duration::from_millis(40));
+            }
+            return true;
+        }
+        let picture = self.flow.take().and_then(|f| f.picture);
+        if let Some((s, _)) = self.pill() {
+            let _ = s.glass.wet(false).and_then(|_| s.glass.words(true, Duration::ZERO));
+        }
+        // Both look the same, so for a moment there may be both.
+        self.dried.extend(picture.map(|v| (v, Instant::now() + Duration::from_millis(90))));
+        false
+    }
+    /// Ordinary glass again at once, wherever it was. What was on its way back is gone.
+    fn dry(&mut self) {
+        let Some(f) = self.flow.take() else { return };
+        if let Some(v) = f.picture {
+            let _ = self.bars.Children().and_then(|k| k.Remove(&v));
+        }
+        if let Some((s, c)) = self.pill() {
+            if f.back {
+                let _ = c.stow();
+            }
+            let _ = s.glass.wet(false).and_then(|_| s.glass.words(true, Duration::ZERO));
+        }
+        self.unseen |= f.back;
     }
     /// There is a picture for a piece of glass.
     pub fn saw(&mut self, st: &State, id: u64, chain: &windows::core::IUnknown) {
@@ -448,6 +558,8 @@ impl Overlay {
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
+                // It goes as it is. What comes next is not to be seen on the way.
+                Some(k) if *i == Island::Pill && self.flow.as_ref().is_some_and(|f| f.back) => self.bar.push(old.remove(k)),
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
                     let held = shown.held.is_some_and(|h| h.0 == *i);
@@ -931,14 +1043,27 @@ impl Overlay {
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
+        // The pill alone comes out of the edge as a drop, and becomes one again.
+        let (now, before) = (side.shows(Island::Pill), was.shows(Island::Pill));
+        let whole = self.bar.iter().any(|b| b.0 == Island::Pill && matches!(b.1.what, What::Island(_)));
+        let alone = now && side == Side::Pill || before && was == Side::Pill;
+        let rate = motion.pour().filter(|_| now != before && alone && whole && self.panes.is_some() && !st.cfg.bar.edge.of(Island::Pill).upright());
+        if now != before && rate.is_none() {
+            self.dry();
+        }
         let apart = self.apart;
         let time = self.carry(st, motion, from, |i| {
             let (now, before) = if apart && i == Island::Apps { (dock, had) } else { (side.shows(i), was.shows(i)) };
-            Some(now).filter(|on| *on != before)
+            Some(now).filter(|on| *on != before && !(i == Island::Pill && rate.is_some()))
         });
+        if let Some(rate) = rate {
+            // Whoever turns the volume does not want to wait for it.
+            self.pour(st, motion, before, if st.pill() == Pill::Volume { rate * 1.6 } else { rate });
+            self.unseen |= now;
+        }
         if self.gone() {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
-            self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
+            self.hide_at = Some(Instant::now() + if rate.is_some() { FLOW + FLOW } else { time + Duration::from_millis(60) });
             if !self.kept_off {
                 win::raise(self.input);
             }
@@ -1096,6 +1221,19 @@ impl Overlay {
             now < *t
         });
         soon(self.fading_drags.iter().map(|f| f.1).min());
+        if self.flow.as_ref().is_some_and(|f| now >= f.until) {
+            let (id, back) = self.flow.as_ref().map(|f| (f.id, f.back)).unwrap();
+            self.arrives(id, back);
+        }
+        soon(self.flow.as_ref().map(|f| f.until));
+        let bars = &self.bars;
+        self.dried.retain(|(v, t)| {
+            if now >= *t {
+                let _ = bars.Children().and_then(|c| c.Remove(v));
+            }
+            now < *t
+        });
+        soon(self.dried.iter().map(|d| d.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
             win::visible(self.show, false);

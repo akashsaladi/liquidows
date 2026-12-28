@@ -34,6 +34,9 @@ use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Things that happen at a time.
+/// Until a pill that comes out of the edge can be read. The time it stays begins then.
+const COMES: Duration = Duration::from_millis(600);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
@@ -602,8 +605,12 @@ impl App {
             }
             Tick::Pill => {
                 let now = Instant::now();
-                if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
-                    self.st.toast = None;
+                // It stays while it is pointed at, as somebody is reading it.
+                let read = matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
+                match &mut self.st.toast {
+                    Some(t) if t.until <= now && read => t.until = now + Duration::from_millis(1200),
+                    Some(t) if t.until <= now => self.st.toast = None,
+                    _ => {}
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
@@ -1204,13 +1211,24 @@ impl App {
             }),
             Msg::Picked(p) => self.picked(p),
             Msg::Control(a) => self.controlled(a),
-            Msg::Pane(monitor, id, chain) => {
+            Msg::Glass(monitor, seen) => {
+                use liquidows_control::Seen;
                 // Its reference has come along, so it is let go here whatever becomes of it.
-                let chain = unsafe { <windows::core::IUnknown as windows::core::Interface>::from_raw(chain as _) };
+                let chain = match seen {
+                    Seen::Pane(_, p) | Seen::Liquid(_, p, _) => Some(unsafe { <windows::core::IUnknown as windows::core::Interface>::from_raw(p as _) }),
+                    _ => None,
+                };
                 if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == monitor) {
-                    s.saw(st, id, &chain);
+                    match (seen, &chain) {
+                        (Seen::Pane(id, _), Some(c)) => s.saw(st, id, c),
+                        (Seen::Liquid(id, _, area), Some(c)) => s.flows(id, c, area),
+                        (Seen::Open(id), _) => s.opens(id, self.motion),
+                        (Seen::Done(id, back), _) if s.arrives(id, back) => self.dirty |= topic::ALL,
+                        _ => {}
+                    }
                 }
             }
+            Msg::Sender(id) => self.show(&id),
         }
     }
 
@@ -1267,7 +1285,7 @@ impl App {
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let (id, link) = (s.m.id, std::sync::Mutex::new(self.link.clone()));
-            let ready = std::sync::Arc::new(move |pane, chain| link.lock().unwrap().send(Msg::Pane(id, pane, chain)));
+            let ready = std::sync::Arc::new(move |seen| link.lock().unwrap().send(Msg::Glass(id, seen)));
             let _ = s.restyle(&self.st, self.motion, solid, wall, ready);
         }
         self.dirty = topic::ALL;
@@ -1942,14 +1960,14 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+            self.st.toast = Some(Toast { note: n, until: Instant::now() + COMES + secs, to: To::Sender });
             self.dirty |= topic::NOTES;
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: liquidows_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        let n = notify::Note { id: 0, app: liquidows_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, launch: None };
+        self.st.toast = Some(Toast { note: n, until: Instant::now() + COMES + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -2034,7 +2052,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, launch: None });
                 }
             }
         }

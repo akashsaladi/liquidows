@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light|black|glass] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right|setup]`
+/// `what out.png [light|black|glass] [saving] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right|setup]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -47,6 +47,9 @@ pub fn run(args: &[String]) -> Result<()> {
             Some("setup") => Edge::Setup,
             _ => Edge::Bottom,
         };
+        if has("saving") {
+            st.mode = Some(os::power::Mode::Efficiency);
+        }
         if has("black") {
             st.cfg.look.theme = liquidows_core::config::Theme::Black;
             (st.pal, st.bar_pal) = (Palette::black(st.accent), Palette::glass());
@@ -689,6 +692,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         at: utc - ago,
         face: None,
         link: None,
+        launch: None,
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

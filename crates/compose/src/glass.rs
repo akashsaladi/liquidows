@@ -113,6 +113,8 @@ pub struct Glass {
     seen: RefCell<Option<CompositionBrush>>,
     /// The cover is on.
     closed: Cell<bool>,
+    /// It is liquid, and somebody else draws it. Here only its words are left.
+    wet: Cell<bool>,
 }
 
 /// How bright the rim is along the diagonal, and the soft line inside it from top to bottom.
@@ -223,6 +225,7 @@ impl Glass {
             frost: RefCell::new(None),
             seen: RefCell::new(None),
             closed: Cell::new(false),
+            wet: Cell::new(false),
         })
     }
 
@@ -263,14 +266,32 @@ impl Glass {
         }
         self.closed.set(plain.is_some());
         // The rim in the picture is under the cover.
-        self.rim.SetIsVisible(plain.is_some() || self.seen.borrow().is_none())?;
+        self.rim.SetIsVisible(!self.wet.get() && (plain.is_some() || self.seen.borrow().is_none()))?;
         fade(&self.cover, None, plain.is_some() as u8 as f32, time, Duration::ZERO)
+    }
+    /// Leave drawing it to somebody else, or take it back. The shadow is slow to come, or it would be seen to appear.
+    pub fn wet(&self, on: bool) -> Result<()> {
+        self.wet.set(on);
+        fade(&self.shadow, None, !on as u8 as f32, if on { Duration::ZERO } else { Duration::from_millis(180) }, Duration::ZERO)?;
+        self.look()
+    }
+    /// What is written on it comes, or goes.
+    pub fn words(&self, on: bool, time: Duration) -> Result<()> {
+        if on && !time.is_zero() {
+            let r = self.target().rect;
+            self.content.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
+            zoom(&self.content, Some(0.92), 1.0, time)?;
+        }
+        [&self.content, &self.above].into_iter().try_for_each(|v| fade(v, None, on as u8 as f32, time, Duration::ZERO))
     }
     /// What has its picture needs no colour and no rim of its own.
     fn look(&self) -> Result<()> {
         let seen = self.seen.borrow().is_some();
-        self.tint.SetIsVisible(!seen)?;
-        self.rim.SetIsVisible(!seen || self.closed.get())?;
+        let dry = !self.wet.get();
+        self.backdrop.SetIsVisible(dry)?;
+        self.cover.SetIsVisible(dry)?;
+        self.tint.SetIsVisible(dry && !seen)?;
+        self.rim.SetIsVisible(dry && (!seen || self.closed.get()))?;
         if seen {
             self.backdrop.SetOpacity(1.0)?;
             if let Some(f) = &*self.frost.borrow() {
