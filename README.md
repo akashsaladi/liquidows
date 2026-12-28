@@ -65,7 +65,7 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory at rest, Glass and Black themes | 50–70 MB |
+| Private memory at rest, Glass and Black themes | 70–85 MB |
 | Private memory at rest, other themes | about 48 MB |
 | Processor at rest, Glass and Black themes | under 1 % of one core |
 | Watcher process that brings the taskbar back | 2 MB |
@@ -73,7 +73,7 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 | While it moves | 60 pictures a second on a 60 Hz screen |
 | Program file | 4.6 MB, nothing beside it |
 
-Memory goes up while panels are open. About 15 MB of it keep the Control Center ready, so that it opens at once.
+Memory goes up to about 115 MB while panels are open and comes down again when they close. About 15 MB of it keep the Control Center ready, so that it opens at once.
 
 ---
 
@@ -96,6 +96,16 @@ flowchart LR
 ---
 
 ## Quick start
+
+### Download
+
+1. Get `liquidows.exe` from the [latest release](https://github.com/akashsaladi/liquidows/releases/latest). It needs Windows 11, x64, and nothing else.
+2. Try it beside your taskbar with `.\liquidows.exe --try`, or start it without `--try` to replace the taskbar.
+3. `.\liquidows.exe --install` copies it to your programs, with a shortcut.
+
+The file is not signed, so Windows may warn before the first start. Its SHA-256 sum is in `SHA256SUMS.txt` beside it.
+
+To build it yourself instead:
 
 ### Prerequisites
 
