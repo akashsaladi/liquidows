@@ -77,17 +77,17 @@ itself. The window is left out of screen captures for that reason, so it is miss
 - Each tile is a drop with springs of its own (`jelly.rs`). Drops that come close melt together, because the shader joins their distances
   with a smooth minimum.
 - All drops set out from the shape of the block that was clicked (`Source`), and go back to it when it closes.
-- Some time after it was closed the thread ends and gives back what it had on the graphics card.
+- The thread stays when it is closed, with about 15 MB. Making window, graphics card and shader anew takes up to a second on a laptop that saves power.
 
 What a click means is decided in `shell/control.rs`. The other pages it leads to are ordinary panels that `layout::corner` puts in the same corner.
 
 A movement has to deliver a picture for every one the screen shows, so while it runs nothing else may take time:
 
-- The screen is read once, before the first picture. The very first one Windows hands over is empty and does not count, or the glass would be black. Windows composes everything twice while somebody reads it and one window is left out,
+- The screen is read once, before the first picture. It is copied (`gpu::fetch`), because duplication hands over a picture only when something changes, and on a screen that rests that never comes. Windows composes everything twice while somebody reads it and one window is left out,
   so the reading is given up until the drops have arrived. Comparing pictures on the processor also waits until then.
 - The thread waits for the swap chain to ask for the next picture, and the drops move by whole beats of the screen.
 - The shader draws only around the drops, and gets the distance to them and its direction in one go.
-- Window and graphics card are made ready when the pointer reaches the block, which takes up to half a second.
+- Everything is made ready after the start (`warm`), and drawn once unseen so that fonts and shader are loaded. Words and picture are prepared when the button goes down (`peek`), and the window is shown meanwhile. From the click to the first picture it takes 50 to 90 ms.
 
 `cargo run --release -p liquidows-control --example pace -- 1200 1020 1450 1072 0 1008` opens and closes it and says how many pictures came late.
 The first four numbers are the block, the others the top and the bottom of the free part of a 1920 pixels wide screen.

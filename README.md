@@ -65,16 +65,15 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory at rest, Glass and Black themes | 52–56 MB |
-| Private memory at rest, other themes | 29–34 MB |
+| Private memory at rest, Glass and Black themes | 50–70 MB |
+| Private memory at rest, other themes | about 48 MB |
 | Processor at rest, Glass and Black themes | under 1 % of one core |
 | Watcher process that brings the taskbar back | 2 MB |
-| Control Center, from the click to the first picture | about 0.03 s |
-| The same without pointing at it first, for example with a shortcut | 0.3–0.5 s |
+| Control Center, from the click to the first picture | 0.05–0.09 s |
 | While it moves | 60 pictures a second on a 60 Hz screen |
 | Program file | 4.6 MB, nothing beside it |
 
-Memory goes up while panels are open; up to 64 MB was seen with an earlier build.
+Memory goes up while panels are open. About 15 MB of it keep the Control Center ready, so that it opens at once.
 
 ---
 
