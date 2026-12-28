@@ -65,7 +65,7 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory at rest, Glass theme | about 52 MB |
+| Private memory at rest, Glass theme | 52–56 MB |
 | Private memory at rest, other themes | 29–34 MB |
 | Processor at rest, Glass theme | under 1 % of one core |
 | Watcher process that brings the taskbar back | 2 MB |

@@ -154,7 +154,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
   Alt+Tab behave as usual there.
 - The Control Center cannot be seen in screenshots, recordings and shared screens, because its glass has to see the screen without itself.
   With the Glass theme that goes for the bar and all panels. Choose another theme if they have to be in the picture.
-- The Glass theme takes about 20 MB more than the others.
+- The Glass theme takes 20 to 25 MB more than the others.
 - The Control Center has not been tried on several monitors or on an HDR screen.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 
