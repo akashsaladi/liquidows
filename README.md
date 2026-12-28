@@ -1,5 +1,9 @@
 <div align="center">
 
+<a href="https://github.com/akashsaladi/liquidows/releases/latest/download/liquidows.exe"><img src="https://img.shields.io/badge/Download_for_Windows_11-liquidows.exe-0A9E8F?style=for-the-badge" height="44" alt="Download Liquidows for Windows 11"></a>
+
+[What is new](https://github.com/akashsaladi/liquidows/releases/latest)
+
 <img src="docs/images/logo.png" width="112" alt="Liquidows logo: a glass drop cut into four by a wave and a line">
 
 # Liquidows
