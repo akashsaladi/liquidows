@@ -2,7 +2,7 @@
 
 What is under a version here becomes the text of its release, and what the program shows before it updates.
 
-## 0.6.0
+## 0.7.0
 
 ### New
 

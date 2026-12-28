@@ -38,7 +38,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "liquidows-compose"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "liquidows-motion",
  "liquidows-shapes",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "liquidows-control"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "liquidows-core",
  "liquidows-platform",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "liquidows-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "liquidows-shapes",
  "serde",
@@ -69,11 +69,11 @@ dependencies = [
 
 [[package]]
 name = "liquidows-motion"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "liquidows-platform"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "liquidows-core",
  "serde",
@@ -84,14 +84,14 @@ dependencies = [
 
 [[package]]
 name = "liquidows-shapes"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "liquidows-shell"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "liquidows-compose",
  "liquidows-control",
