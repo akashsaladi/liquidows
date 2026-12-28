@@ -4,7 +4,7 @@
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, on any of its four sides, and always in the middle. *Settings → Bar → Place on the screen → Setup* takes it apart: the apps become a dock at the
-bottom, the pill sits in the middle at the top, and the rest goes to the corners beside it. It can hide by itself, always or only
+bottom, the pill sits in the middle at the top, and the rest goes to the corners beside it. The bottom edge then brings only the dock, and the top edge only the rest. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
 
@@ -153,6 +153,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - The Control Center cannot be seen in screenshots, recordings and shared screens, because its glass has to see the screen without itself.
+  With the Glass theme that goes for the bar and all panels. Choose another theme if they have to be in the picture.
+- The Glass theme takes about 20 MB more than the others.
 - The Control Center has not been tried on several monitors or on an HDR screen.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 

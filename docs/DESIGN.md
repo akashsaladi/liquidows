@@ -51,6 +51,19 @@ cheapest that still looks like glass) and *solid* (also used when Windows is tol
 The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
 blur between backdrop and tint that takes care of those (`Glass::over`).
 
+### Bare glass
+
+The Glass theme has no colour of its own (`Palette::bare`). Its glass is that of the Control Center, drawn by the same shader (`through` in
+`glass.hlsl`), in the bar and in every panel. `control/panes.rs` has one thread per screen for it:
+
+- `Overlay::glaze` says where each piece of glass is, or will be once its spring has settled. The thread draws a picture for that place into a
+  swap chain, and `Glass::see` shows it as the backdrop. The compositor goes on moving everything, so the thread never has to keep up.
+- The windows are left out of screen captures, or the glass would see itself.
+- While nothing changes on a screen Windows hands over no picture of it. The first one is therefore copied the old way (`gpu::fetch`).
+- Showing glass counts as a change of the screen too. A small copy of what is under each pane is compared, and only what really changed is drawn.
+- With nothing on show nothing runs, and after three minutes the graphics card gets everything back.
+- This glass does not need the transparency effects of Windows, which are off while Energy saver is on.
+
 ## Control Center
 
 `control` draws itself, in a window and on a thread of its own, because glass that bends what is behind it has to see the screen without
@@ -206,6 +219,7 @@ edge is where the screen ends, `upright` whether the bar stands. `layout::island
 `views/bar.rs` lays an island out in the same direction. A pill that has something to say lies down even in an upright bar, because words have to be read.
 
 `Setup` has two edges. `Edge::of` says which one an island is at, `both` lists them, and `layout::near` finds the one that a panel belongs to.
+Each edge hides and comes back on its own: `Overlay::dock` is the lower one, `side` the upper, and `App::revealed` remembers which one the pointer called.
 
 ## Hiding
 

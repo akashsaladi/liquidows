@@ -65,7 +65,9 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory, half a minute after the Control Center was closed | 29–34 MB |
+| Private memory at rest, Glass theme | about 52 MB |
+| Private memory at rest, other themes | 29–34 MB |
+| Processor at rest, Glass theme | under 1 % of one core |
 | Watcher process that brings the taskbar back | 2 MB |
 | Control Center, from the click to the first picture | about 0.03 s |
 | The same without pointing at it first, for example with a shortcut | 0.3–0.5 s |
@@ -206,7 +208,7 @@ Everything is kept in `%LOCALAPPDATA%\Liquidows`:
 | Problem | Fix |
 |---|---|
 | The Windows taskbar is missing | Run `liquidows --restore` |
-| The Control Center is missing from a screenshot | That is on purpose: its glass has to see the screen without itself |
+| The Control Center, or everything in the Glass theme, is missing from a screenshot | That is on purpose: the glass has to see the screen without itself. The other themes keep the bar and panels in the picture |
 | Windows warns about the file | The program is not signed yet |
 | It ended by itself | Open an issue and add `crash.txt` |
 
