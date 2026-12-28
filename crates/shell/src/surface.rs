@@ -786,6 +786,8 @@ pub struct Surface {
     /// The list under the chrome changed since anyone asked: places have new numbers.
     pub swapped: bool,
     pub glass: Glass,
+    /// Plain instead of glass.
+    pub closed: bool,
     pub page: Page,
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
@@ -801,9 +803,11 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
+        let closed = views::plain(cx.st, what);
+        glass.close(closed, Duration::ZERO)?;
         static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let mut s = Surface { id, what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { id, what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, closed, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
@@ -820,6 +824,11 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        let closed = views::plain(cx.st, what);
+        if closed != self.closed {
+            self.closed = closed;
+            self.glass.close(closed, cx.motion.content_in())?;
+        }
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -863,6 +872,8 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.closed = views::plain(cx.st, &self.what);
+        self.glass.close(self.closed, Duration::ZERO)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

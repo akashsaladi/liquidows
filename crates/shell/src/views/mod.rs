@@ -203,6 +203,12 @@ pub fn radius(w: &What, r: liquidows_core::Rect) -> f32 {
     }
 }
 
+/// Whether this is plain rather than glass. In the black theme only the bar may be glass.
+pub fn plain(st: &State, w: &What) -> bool {
+    use liquidows_core::config::{BlackGlass, Theme};
+    st.cfg.look.theme == Theme::Black && st.cfg.look.black == BlackGlass::Semi && !matches!(w, What::Island(_))
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),

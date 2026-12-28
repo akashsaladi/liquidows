@@ -247,6 +247,13 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.look.theme, look.theme; tr("Glass") => Theme::Glass, tr("Black") => Theme::Black, tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto),
             );
+            if cfg.look.theme == Theme::Black && cfg.look.glass != Glass::Solid {
+                l.pick(
+                    tr("Black glass"),
+                    tr("Semi keeps panels and settings plain black"),
+                    picks!(cfg.look.black, look.black; tr("Semi glass") => BlackGlass::Semi, tr("Full glass") => BlackGlass::Full),
+                );
+            }
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
@@ -292,6 +299,9 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+            }
+            if cfg.bar.hide != Hide::Never {
+                l.toggle(tr("Light at the edge"), tr("Glows where the pointer brings the bar back"), cfg.bar.edge_light, |c| c.bar.edge_light ^= true);
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));

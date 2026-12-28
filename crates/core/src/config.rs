@@ -106,6 +106,11 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto, Black, Glass });
+choice!(
+    /// What is glass in the black theme. `Semi`: the bar, and the control centre as always; what opens is plain black.
+    /// `Full`: that too.
+    BlackGlass { Semi, Full }
+);
 impl Theme {
     /// White words on dark glass, whatever Windows is set to.
     fn nightly(self) -> Option<Theme> {
@@ -232,6 +237,7 @@ pub struct Look {
     /// The dark one to come back to from the light one.
     pub night: Theme,
     pub glass: Glass,
+    pub black: BlackGlass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
@@ -254,6 +260,8 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// A glow where the pointer calls the hidden bar.
+    pub edge_light: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -400,6 +408,7 @@ impl Default for Look {
             theme: Theme::Auto,
             night: Theme::Dark,
             glass: Glass::Live,
+            black: BlackGlass::Semi,
             tint: 0.62,
             accent: crate::color::BRAND.into(),
             font: String::new(),
@@ -420,6 +429,7 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            edge_light: true,
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
@@ -567,9 +577,12 @@ mod tests {
         l.flip(false);
         assert_eq!(l.theme, Theme::Dark);
         assert_eq!(Config::parse("[look]\ntheme = \"black\"\n").look.theme, Theme::Black);
+        assert_eq!(Config::parse("[look]\ntheme = \"black\"\n").look.black, BlackGlass::Semi);
+        assert_eq!(Config::parse("[look]\nblack = \"full\"\n").look.black, BlackGlass::Full);
     }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
+        assert!(Config::default().bar.edge_light && !Config::parse("[bar]\nedge_light = false").bar.edge_light);
         let mut c = Config::parse("[bar]\nmagnify = false");
         assert!(!c.bar.middle_click_closes);
         c.bar.middle_click_closes = true;

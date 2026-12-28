@@ -95,7 +95,9 @@ impl App {
         }
         let along = self.st.cfg.bar.edge.along(self.screens[n].desktop_point(self.last.0, self.last.1));
         let near = self.nearest(&self.screens[n]);
-        self.screens[n].touched(near, self.motion, along);
+        if self.st.cfg.bar.edge_light {
+            self.screens[n].touched(near, self.motion, along);
+        }
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {

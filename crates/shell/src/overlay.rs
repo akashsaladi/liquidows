@@ -282,7 +282,7 @@ impl Overlay {
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, ready: Ready) -> Result<()> {
-        let lens = st.pal.bare && !solid && wall.is_none();
+        let lens = st.pal.clear && !solid && wall.is_none();
         if lens != self.panes.is_some() {
             win::unseen(self.show, lens);
             self.panes = lens.then(|| Panes::new(self.show, self.m.scale, ready));
@@ -339,6 +339,7 @@ impl Overlay {
         let bar = self.bar.iter().filter(|b| self.shows(b.0)).map(|b| &b.1);
         let all: Vec<_> = bar
             .chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten())
+            .filter(|s| !s.closed)
             .map(|s| {
                 let r = px(s.rect, k);
                 Pane { id: s.id, x: r.x as i32, y: r.y as i32, w: r.w.max(1.0) as u32, h: r.h.max(1.0) as u32, radius: views::radius(&s.what, s.rect) * k }

@@ -93,6 +93,8 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    /// Lies over all of that where there is to be no glass, only a plain colour.
+    cover: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -107,7 +109,7 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
-    /// What is to be seen through it, ready to be shown. Then it needs no colour and no rim of its own.
+    /// What is to be seen through it, ready to be shown. The rim is in that picture already.
     seen: RefCell<Option<CompositionBrush>>,
 }
 
@@ -167,8 +169,9 @@ impl Glass {
         let body = c.CreateContainerVisual()?;
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
-        let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        for v in [&backdrop, &tint] {
+        let (backdrop, tint, cover) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+        cover.SetOpacity(0.0)?;
+        for v in [&backdrop, &tint, &cover] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -206,6 +209,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            cover,
             shadow,
             rim,
             content,
@@ -244,18 +248,23 @@ impl Glass {
         match &*self.seen.borrow() {
             Some(b) => self.backdrop.SetBrush(b)?,
             None if was.is_some() => {
-                self.look(true)?;
+                self.look(p)?;
                 return self.style(s, p);
             }
             None => return Ok(()),
         }
-        self.look(false)
+        self.look(p)
     }
-    /// Its own colour and rim, or none.
-    fn look(&self, own: bool) -> Result<()> {
-        self.tint.SetIsVisible(own)?;
-        self.rim.SetIsVisible(own)?;
-        if !own {
+    /// Plain instead of glass, or glass again.
+    pub fn close(&self, on: bool, time: Duration) -> Result<()> {
+        fade(&self.cover, None, on as u8 as f32, time, Duration::ZERO)
+    }
+    /// Bare glass that has its picture needs no colour and no rim of its own.
+    fn look(&self, p: &Palette) -> Result<()> {
+        let seen = self.seen.borrow().is_some();
+        self.tint.SetIsVisible(!(seen && p.bare))?;
+        self.rim.SetIsVisible(!(seen && p.bare))?;
+        if seen {
             self.backdrop.SetOpacity(1.0)?;
             if let Some(f) = &*self.frost.borrow() {
                 f.SetIsVisible(false)?;
@@ -323,6 +332,7 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
+        self.cover.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -343,7 +353,7 @@ impl Glass {
 
         if let Some(b) = &*self.seen.borrow() {
             self.backdrop.SetBrush(b)?;
-            self.look(false)?;
+            self.look(p)?;
         }
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;

@@ -1244,10 +1244,10 @@ impl App {
         };
         liquidows_compose::glass::PLAIN.store(self.st.pal.bare, Relaxed);
     }
-    /// Without transparency in Windows there is nothing to blur. That is off whenever the battery is spared, too. Bare glass
+    /// Without transparency in Windows there is nothing to blur. That is off whenever the battery is spared, too. Clear glass
     /// does without the blur of Windows, like the control centre, and is what it is either way.
     fn solid(&self) -> bool {
-        !self.st.look.transparency && !self.st.pal.bare || self.st.cfg.look.glass == Glass::Solid
+        !self.st.look.transparency && !self.st.pal.clear || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
