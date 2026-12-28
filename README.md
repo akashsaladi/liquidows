@@ -153,7 +153,7 @@ Nothing is hidden and no keys are taken. Start it without `--try` when you want 
 [look]
 theme = "glass"   # glass, black, dark, light or auto
 black = "semi"    # in the black theme: semi (bar and Control Center) or full glass
-tint = 0.34       # lower is clearer
+tint = 0.34       # dark and light theme: lower is clearer
 
 [bar]
 edge = "setup"    # bottom, top, left, right or setup

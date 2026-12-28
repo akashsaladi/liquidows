@@ -15,7 +15,7 @@ What is under a version here becomes the text of its release, and what the progr
 - The bar can stand on the left and on the right too, with everything in it upright.
 - A fifth place called Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it. Each edge hides and comes back on its own.
 - A Glass theme made of the same glass as the Control Center, everywhere and without any colour, and a Black one, next to Dark, Light and Like Windows.
-- The Black theme comes as semi glass, where only the bar, the dock and the Control Center are glass and everything that opens is plain black, or as full glass, panels and settings included.
+- The Black theme comes as semi glass, where the bar, the dock and the Control Center are the same clear glass as in the Glass theme and everything that opens is plain black, or as full glass, panels and settings included.
 - The light at the edge of the screen, where the pointer brings the bar back, can be switched off.
 - A palette of greens and blues, and a new logo: a drop cut into four by a wave and a line.
 
