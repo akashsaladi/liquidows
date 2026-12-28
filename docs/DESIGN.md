@@ -68,6 +68,15 @@ What is glass in the Black theme is exactly this glass. With `look.black = "semi
 those of the panels. `views::plain` says what is not glass, and there `Glass::close` puts a plain colour over the backdrop. An island that opens into a
 panel fades from one to the other, and what is plain needs no picture. With `full` everything is glass, as in the Glass theme.
 
+### Liquid
+
+With bare glass, a pill that comes out alone runs out of the middle of the edge like a drop, and becomes one again (`control/pour.rs`, springs without
+any Windows in them). Two shapes melt together: the drop, and what holds it at the edge. On the way `Panes` draws it for every picture of the screen
+(`drip` in `glass.hlsl`), cut out, into a swap chain of its own. `Overlay::flows` shows that, and until then and after that the pill is ordinary glass, which at rest
+looks the same to the pixel. `Seen::Open` says when there is room for the words. It can turn round at any moment.
+
+`cargo run --release -p liquidows-shell -p liquidows-control --example film` draws moments of it over a picture.
+
 ## Control Center
 
 `control` draws itself, in a window and on a thread of its own, because glass that bends what is behind it has to see the screen without
@@ -273,6 +282,10 @@ The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is o
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
 understand is the same as none.
+
+A click has to go to the program that sent it. `launch` in the original text says what it is about, in words only that program understands, so
+`platform/activate.rs` hands it back the way Windows does: to the class the program has registered for that, in the registry, its package or its shortcut. Store apps
+without one are started with it. If neither works the program is brought to the front. `examples/sender.rs` shows a notification and says what came back.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and
