@@ -111,6 +111,8 @@ pub struct Glass {
     frost: RefCell<Option<SpriteVisual>>,
     /// What is to be seen through it, ready to be shown. The rim is in that picture already.
     seen: RefCell<Option<CompositionBrush>>,
+    /// The cover is on.
+    closed: Cell<bool>,
 }
 
 /// How bright the rim is along the diagonal, and the soft line inside it from top to bottom.
@@ -128,9 +130,7 @@ pub const FRINGE: [(f32, Color); 5] = [
     (1.0, Color { r: 1.0, g: 1.0, b: 1.0, a: 0.90 }),
 ];
 
-/// How much of what is behind the clear theme is blurred.
-const CLEAR: f32 = 0.58;
-/// The same for bare glass. It darkens what is bright in the blurred part only, so it needs more of that.
+/// How much of what is behind bare glass is blurred, as long as it has no picture. The rest is what is really there.
 const BARE: f32 = 0.68;
 
 /// Rims without the colours of a rainbow.
@@ -222,6 +222,7 @@ impl Glass {
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             seen: RefCell::new(None),
+            closed: Cell::new(false),
         })
     }
 
@@ -248,22 +249,28 @@ impl Glass {
         match &*self.seen.borrow() {
             Some(b) => self.backdrop.SetBrush(b)?,
             None if was.is_some() => {
-                self.look(p)?;
+                self.look()?;
                 return self.style(s, p);
             }
             None => return Ok(()),
         }
-        self.look(p)
+        self.look()
     }
-    /// Plain instead of glass, or glass again.
-    pub fn close(&self, on: bool, time: Duration) -> Result<()> {
-        fade(&self.cover, None, on as u8 as f32, time, Duration::ZERO)
+    /// Plain, in this colour, instead of glass; or glass again.
+    pub fn close(&self, plain: Option<Color>, time: Duration) -> Result<()> {
+        if let Some(c) = plain {
+            self.cover.SetBrush(&self.gfx.compositor.CreateColorBrushWithColor(ui_color(c))?)?;
+        }
+        self.closed.set(plain.is_some());
+        // The rim in the picture is under the cover.
+        self.rim.SetIsVisible(plain.is_some() || self.seen.borrow().is_none())?;
+        fade(&self.cover, None, plain.is_some() as u8 as f32, time, Duration::ZERO)
     }
-    /// Bare glass that has its picture needs no colour and no rim of its own.
-    fn look(&self, p: &Palette) -> Result<()> {
+    /// What has its picture needs no colour and no rim of its own.
+    fn look(&self) -> Result<()> {
         let seen = self.seen.borrow().is_some();
-        self.tint.SetIsVisible(!(seen && p.bare))?;
-        self.rim.SetIsVisible(!(seen && p.bare))?;
+        self.tint.SetIsVisible(!seen)?;
+        self.rim.SetIsVisible(!seen || self.closed.get())?;
         if seen {
             self.backdrop.SetOpacity(1.0)?;
             if let Some(f) = &*self.frost.borrow() {
@@ -281,7 +288,7 @@ impl Glass {
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
                     let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.bare { 1.4 } else { 1.5 });
                     // Clear glass: it takes little of the light away, just enough for words on a white or a black page.
-                    let (slope, lift) = if p.clear {
+                    let (slope, lift) = if p.bare {
                         (0.62, 0.03)
                     } else if p.dark {
                         (0.66, 0.055)
@@ -299,10 +306,9 @@ impl Glass {
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
-        // Clear glass mixes the blur with what is really behind it.
+        // Bare glass mixes the blur with what is really behind it.
         self.backdrop.SetOpacity(match s.backdrop {
             Backdrop::Live if p.bare => BARE,
-            Backdrop::Live if p.clear => CLEAR,
             _ => 1.0,
         })?;
         if let Some(f) = &*self.frost.borrow() {
@@ -332,7 +338,6 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
-        self.cover.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -353,7 +358,7 @@ impl Glass {
 
         if let Some(b) = &*self.seen.borrow() {
             self.backdrop.SetBrush(b)?;
-            self.look(p)?;
+            self.look()?;
         }
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;

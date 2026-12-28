@@ -210,7 +210,7 @@ impl Overlay {
         let root = c.CreateContainerVisual()?;
         target.SetRoot(&root)?;
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
-        let glow = st.pal.accent;
+        let glow = st.bar_pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
@@ -263,9 +263,9 @@ impl Overlay {
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
-        if st.pal.bare {
+        if st.bar_pal.bare {
             0.30
-        } else if st.pal.dark {
+        } else if st.bar_pal.dark {
             1.0
         } else {
             0.55
@@ -282,7 +282,7 @@ impl Overlay {
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, ready: Ready) -> Result<()> {
-        let lens = st.pal.clear && !solid && wall.is_none();
+        let lens = st.bar_pal.bare && !solid && wall.is_none();
         if lens != self.panes.is_some() {
             win::unseen(self.show, lens);
             self.panes = lens.then(|| Panes::new(self.show, self.m.scale, ready));
@@ -305,7 +305,7 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
             if !lens {
-                s.glass.see(None, &self.style, &st.pal)?;
+                s.glass.see(None, &self.style, &st.bar_pal)?;
             }
         }
         self.target = None;
@@ -357,7 +357,7 @@ impl Overlay {
         }
         let all = self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten());
         if let Some(s) = all.chain(self.leaving.iter().map(|l| &l.0)).find(|s| s.id == id) {
-            if let Err(e) = self.gfx.picture(chain).and_then(|b| s.glass.see(Some(b.cast()?), &self.style, &st.pal)) {
+            if let Err(e) = self.gfx.picture(chain).and_then(|b| s.glass.see(Some(b.cast()?), &self.style, &st.bar_pal)) {
                 eprintln!("glass: {e}");
             }
         }

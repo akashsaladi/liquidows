@@ -209,7 +209,17 @@ pub fn plain(st: &State, w: &What) -> bool {
     st.cfg.look.theme == Theme::Black && st.cfg.look.black == BlackGlass::Semi && !matches!(w, What::Island(_))
 }
 
+/// Its colours.
+pub fn palette(st: &State, w: &What) -> liquidows_core::color::Palette {
+    if matches!(w, What::Island(_)) {
+        st.bar_pal
+    } else {
+        st.pal
+    }
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
+    ui.c = palette(ui.st, w);
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),

@@ -126,8 +126,6 @@ pub fn readable(mut out: Color) -> Color {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
-    /// See-through instead of frosted.
-    pub clear: bool,
     /// As clear as the control centre: no colour of its own, only light.
     pub bare: bool,
     pub text: Color,
@@ -185,20 +183,18 @@ impl Palette {
             solid: rgb(0x22272a),
             rim: white(0.72),
             good: Color::WHITE,
-            ..Self::black(Color::WHITE, 0.3)
+            ..Self::black(Color::WHITE)
         }
     }
-    /// Black glass that is as clear as that of the control centre.
-    pub fn black(accent: Color, strength: f32) -> Self {
-        let a = 0.34 + (strength.clamp(0.3, 0.95) - 0.3) * 0.5;
+    /// Plain black, for what is not glass.
+    pub fn black(accent: Color) -> Self {
         Self {
-            clear: true,
             card: Color::WHITE.alpha(0.10),
             well: Color::WHITE.alpha(0.07),
-            tint: (rgb(0x0a0c0f).alpha(a), rgb(0x040506).alpha(a + 0.06)),
+            tint: (rgb(0x0b0c0e), rgb(0x0b0c0e)),
             solid: rgb(0x0b0c0e),
             rim: Color::WHITE.alpha(0.66),
-            ..Self::new(true, accent, strength)
+            ..Self::new(true, accent, 0.3)
         }
     }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
@@ -220,7 +216,6 @@ impl Palette {
             let deep = Color::from_hsl(h + 34.0, 0.42, 0.125);
             Self {
                 dark,
-                clear: false,
                 bare: false,
                 text: rgb(0xf6f6f8),
                 dim: Color::WHITE.alpha(0.74),
@@ -254,7 +249,6 @@ impl Palette {
             }
             Self {
                 dark,
-                clear: false,
                 bare: false,
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.62),

@@ -48,10 +48,11 @@ pub fn run(args: &[String]) -> Result<()> {
             _ => Edge::Bottom,
         };
         if has("black") {
-            st.pal = Palette::black(st.accent, st.cfg.look.tint);
+            st.cfg.look.theme = liquidows_core::config::Theme::Black;
+            (st.pal, st.bar_pal) = (Palette::black(st.accent), Palette::glass());
         }
         if has("glass") {
-            st.pal = Palette::glass();
+            (st.pal, st.bar_pal) = (Palette::glass(), Palette::glass());
         }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
@@ -402,7 +403,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             let mut sprites = vec![];
             for (i, s) in out.sprites.iter().enumerate() {
                 let (w, h) = ((s.r.w * scale * 1.5).ceil() as u32, (s.r.h * scale * 1.5).ceil() as u32);
-                let bgra = gfx.offscreen(w, h, scale * 1.5, |p| draw_sprite(p, &st.pal, &s.draw, p.area()))?;
+                let bgra = gfx.offscreen(w, h, scale * 1.5, |p| draw_sprite(p, &views::palette(&st, &what), &s.draw, p.area()))?;
                 let name = file(&format!("-{i}"));
                 os::image::save_png(&dir.join(&name), &Pixels { w, h, bgra })?;
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
@@ -451,9 +452,9 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32, plain: bool) {
     }
     match plain {
         true => p.fill(r, radius, st.pal.solid),
-        false => p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false),
+        false => p.fill_gradient(r, radius, &[(0.0, st.bar_pal.tint.0), (1.0, st.bar_pal.tint.1)], false),
     };
-    p.rim(r, radius, st.pal.rim);
+    p.rim(r, radius, st.bar_pal.rim);
 }
 
 /// One view the way the compositor would show it.
@@ -467,7 +468,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             p.lens(r, q);
         }
         for s in &out.sprites {
-            draw_sprite(p, &st.pal, &s.draw, s.r);
+            draw_sprite(p, &views::palette(st, w), &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
@@ -575,6 +576,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
     st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.bar_pal = st.pal;
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),

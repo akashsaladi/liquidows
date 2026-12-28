@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use liquidows_compose::{Bitmap, Gfx};
 use liquidows_core::agents::{Agent, Phase};
 use liquidows_core::color::{Color, Palette};
-use liquidows_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use liquidows_core::config::{Agents, BlackGlass, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use liquidows_core::edit::TextBox;
 use liquidows_core::i18n::tr;
 use liquidows_core::release::{Memory, News, Version};
@@ -1237,17 +1237,22 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = match cfg.look.theme {
-            Theme::Black => Palette::black(accent, cfg.look.tint),
-            Theme::Glass => Palette::glass(),
-            _ => Palette::new(dark, accent, cfg.look.tint),
+        // What is glass in the black theme is the same glass as in the other one.
+        (self.st.pal, self.st.bar_pal) = match cfg.look.theme {
+            Theme::Black if cfg.look.glass == Glass::Solid => (Palette::black(accent), Palette::black(accent)),
+            Theme::Black if cfg.look.black == BlackGlass::Semi => (Palette::black(accent), Palette::glass()),
+            Theme::Black | Theme::Glass => (Palette::glass(), Palette::glass()),
+            _ => {
+                let p = Palette::new(dark, accent, cfg.look.tint);
+                (p, p)
+            }
         };
-        liquidows_compose::glass::PLAIN.store(self.st.pal.bare, Relaxed);
+        liquidows_compose::glass::PLAIN.store(self.st.bar_pal.bare, Relaxed);
     }
-    /// Without transparency in Windows there is nothing to blur. That is off whenever the battery is spared, too. Clear glass
+    /// Without transparency in Windows there is nothing to blur. That is off whenever the battery is spared, too. Bare glass
     /// does without the blur of Windows, like the control centre, and is what it is either way.
     fn solid(&self) -> bool {
-        !self.st.look.transparency && !self.st.pal.clear || self.st.cfg.look.glass == Glass::Solid
+        !self.st.look.transparency && !self.st.bar_pal.bare || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())

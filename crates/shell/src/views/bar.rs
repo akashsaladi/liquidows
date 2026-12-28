@@ -103,7 +103,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
         Island::Pill => pill_height(st),
         _ => H,
     };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h, upright: up };
+    let mut f = Flow { ui: None, sh, c: st.bar_pal, x: 0.0, h, upright: up };
     island(&mut f, st, ctx, i);
     if up {
         (h, f.x.ceil())
@@ -612,8 +612,8 @@ pub fn greeting(st: &State) -> String {
     }
 }
 /// The colour of the album cover, if that is wanted and there is one.
-pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour && !st.pal.bare).unwrap_or(st.pal.accent)
+pub fn music_color(st: &State, c: &Palette) -> Color {
+    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour && !c.bare).unwrap_or(c.accent)
 }
 
 /// Where the picture of a screenshot sits in the pill.
@@ -647,7 +647,7 @@ fn standing(f: &mut Flow, st: &State) {
                 }
             });
             f.x += 8.0;
-            f.add(20.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+            f.add(20.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st, &ui.c))));
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
@@ -744,7 +744,7 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st, &ui.c))));
             f.gap(16.0);
         }
         Pill::Timer => {

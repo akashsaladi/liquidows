@@ -259,8 +259,8 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            // Bare glass has none.
-            if let Some(q) = (!st.pal.bare).then(|| l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0)).flatten() {
+            // Bare glass and plain black have none.
+            if let Some(q) = (!matches!(cfg.look.theme, Theme::Glass | Theme::Black)).then(|| l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0)).flatten() {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }

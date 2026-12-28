@@ -350,6 +350,8 @@ pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
+    /// The colours of the bar and of all glass. In the black theme with semi glass the panels have others.
+    pub bar_pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
     /// Local time in seconds.
@@ -442,6 +444,7 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            bar_pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
             accent,
