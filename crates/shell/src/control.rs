@@ -85,7 +85,7 @@ impl App {
         let icons = st.tray.iter().enumerate().filter(|(_, i)| i.available()).filter_map(|(n, i)| Some((n, i.image.clone()?))).collect();
         let battery = st.battery.as_ref().map(|b| {
             let left = b.minutes.map(|m| format!(" · {}", liquidows_core::i18n::span(m as i64 * 60))).unwrap_or_default();
-            (crate::views::bar::battery_glyph(b), liquidows_core::i18n::percent(b.percent) + &left)
+            (crate::views::bar::battery_glyph(b, st.saving()), liquidows_core::i18n::percent(b.percent) + &left)
         });
         control::set(|m| {
             (m.quiet, m.battery) = (st.cfg.alerts.do_not_disturb, battery);

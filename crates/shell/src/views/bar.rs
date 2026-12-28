@@ -279,10 +279,13 @@ pub fn volume_glyph(st: &State) -> char {
         _ => g::VOLUME[3],
     }
 }
-pub fn battery_glyph(b: &liquidows_platform::power::Battery) -> char {
+/// `saving`: with the leaf that Windows gives it then.
+pub fn battery_glyph(b: &liquidows_platform::power::Battery, saving: bool) -> char {
     let i = (b.percent as usize + 5) / 10;
     if b.plugged {
         g::CHARGING[i.min(10)]
+    } else if saving {
+        g::SAVING[i.min(10)]
     } else {
         g::BATTERY[i.min(10)]
     }
@@ -345,7 +348,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+            let saving = if st.saving() { format!(", {}", super::quick::mode_name(liquidows_platform::power::Mode::Efficiency)) } else { String::new() };
+            let now = format!("{}, {}{saving}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Control Center"), now, Act::Control, &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
@@ -360,9 +364,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                    let low = b.percent <= 10 && !b.plugged;
+                    let (own, number) = match st.saving() {
+                        _ if low => (c.bad, c.dim),
+                        true => (c.warn, c.warn),
+                        false => (c.text, c.dim),
+                    };
+                    f.icon(battery_glyph(b, st.saving()), 17.0, own);
                     f.gap(3.0);
-                    f.sized(&liquidows_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    f.sized(&liquidows_core::i18n::percent(b.percent), "88%", 12.5, 400, number);
                 }
             });
             let now = liquidows_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));

@@ -554,6 +554,10 @@ impl State {
         self.wanted.borrow_mut().insert(key.to_string());
         None
     }
+    /// Whether power is being saved: chosen here, or because Windows does it on its own.
+    pub fn saving(&self) -> bool {
+        self.mode == Some(os::power::Mode::Efficiency) || self.battery.as_ref().is_some_and(|b| b.saver)
+    }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
         let (id, name) = (&n.aumid, &n.app);
