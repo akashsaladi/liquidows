@@ -77,7 +77,7 @@ impl Frame {
         };
         // Weaker than where it is painted: here it lies above the words.
         f.shape.SetFillBrush(&brush(&crate::glass::LENS.map(|s| (s.0, Color::WHITE.alpha(s.1 * 0.62))), (0.0, 1.0))?)?;
-        f.shape.SetStrokeBrush(&brush(&crate::glass::FRINGE, (1.0, 1.0))?)?;
+        f.shape.SetStrokeBrush(&brush(&crate::glass::fringe(), (1.0, 1.0))?)?;
         Ok(f)
     }
     pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {

@@ -613,7 +613,7 @@ pub fn greeting(st: &State) -> String {
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
+    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour && !st.pal.bare).unwrap_or(st.pal.accent)
 }
 
 /// Where the picture of a screenshot sits in the pill.

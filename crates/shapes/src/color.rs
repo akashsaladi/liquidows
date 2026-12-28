@@ -162,23 +162,30 @@ impl Palette {
     pub fn edge(&self) -> Color {
         self.rim.alpha(if self.dark { 0.36 } else { 0.85 })
     }
-    /// Glass without a colour: what is behind it, a little softer, and bright edges.
-    pub fn glass(accent: Color, strength: f32) -> Self {
-        let a = 0.05 + (strength.clamp(0.3, 0.95) - 0.3) * 0.45;
+    /// Glass and nothing else: no colour anywhere. What is switched on is white, as in the control centre. Only a warning may
+    /// still look like one.
+    pub fn glass() -> Self {
+        let white = |a: f32| Color::WHITE.alpha(a);
+        let ink = rgb(0x12181b);
         Self {
             bare: true,
-            dim: Color::WHITE.alpha(0.82),
-            faint: Color::WHITE.alpha(0.62),
-            card: Color::WHITE.alpha(0.13),
-            track: Color::WHITE.alpha(0.22),
-            well: Color::WHITE.alpha(0.10),
-            raised: Color::WHITE.alpha(0.30),
-            glow: Color::WHITE.alpha(0.09),
-            line: Color::WHITE.alpha(0.13),
-            tint: (rgb(0x12262c).alpha(a), rgb(0x0a171c).alpha(a + 0.06)),
-            solid: rgb(0x1d2a30),
-            rim: Color::WHITE.alpha(0.92),
-            ..Self::black(accent, strength)
+            dim: white(0.80),
+            faint: white(0.60),
+            card: white(0.13),
+            track: white(0.20),
+            well: white(0.10),
+            raised: white(0.30),
+            glow: white(0.10),
+            line: white(0.13),
+            accent: Color::WHITE,
+            fill: (Color::WHITE, Color::WHITE),
+            on_fill: ink,
+            on_accent: ink,
+            tint: (white(0.0), white(0.0)),
+            solid: rgb(0x22272a),
+            rim: white(0.72),
+            good: Color::WHITE,
+            ..Self::black(Color::WHITE, 0.3)
         }
     }
     /// Black glass that is as clear as that of the control centre.

@@ -9,6 +9,7 @@ use liquidows_shapes::color::{Color, Palette};
 use liquidows_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
@@ -106,6 +107,8 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// What is to be seen through it, ready to be shown. Then it needs no colour and no rim of its own.
+    seen: RefCell<Option<CompositionBrush>>,
 }
 
 /// How bright the rim is along the diagonal, and the soft line inside it from top to bottom.
@@ -127,6 +130,12 @@ pub const FRINGE: [(f32, Color); 5] = [
 const CLEAR: f32 = 0.58;
 /// The same for bare glass. It darkens what is bright in the blurred part only, so it needs more of that.
 const BARE: f32 = 0.68;
+
+/// Rims without the colours of a rainbow.
+pub static PLAIN: AtomicBool = AtomicBool::new(false);
+pub fn fringe() -> [(f32, Color); 5] {
+    FRINGE.map(|(at, c)| (at, if PLAIN.load(Relaxed) { Color::WHITE.alpha(c.a) } else { c }))
+}
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
@@ -208,6 +217,7 @@ impl Glass {
             lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            seen: RefCell::new(None),
         })
     }
 
@@ -228,6 +238,31 @@ impl Glass {
         Ok(x)
     }
 
+    /// Show this picture of what is behind it, drawn for the place where it rests, or go back to the blur.
+    pub fn see(&self, b: Option<CompositionBrush>, s: &GlassStyle, p: &Palette) -> Result<()> {
+        let was = self.seen.replace(b);
+        match &*self.seen.borrow() {
+            Some(b) => self.backdrop.SetBrush(b)?,
+            None if was.is_some() => {
+                self.look(true)?;
+                return self.style(s, p);
+            }
+            None => return Ok(()),
+        }
+        self.look(false)
+    }
+    /// Its own colour and rim, or none.
+    fn look(&self, own: bool) -> Result<()> {
+        self.tint.SetIsVisible(own)?;
+        self.rim.SetIsVisible(own)?;
+        if !own {
+            self.backdrop.SetOpacity(1.0)?;
+            if let Some(f) = &*self.frost.borrow() {
+                f.SetIsVisible(false)?;
+            }
+        }
+        Ok(())
+    }
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
         match &s.backdrop {
@@ -235,12 +270,9 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.bare { 1.75 } else { 1.5 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.bare { 1.4 } else { 1.5 });
                     // Clear glass: it takes little of the light away, just enough for words on a white or a black page.
-                    // The bare one brings back what black takes away, but white paper still has to be darker than white words.
-                    let (slope, lift) = if p.bare {
-                        (0.60, 0.085)
-                    } else if p.clear {
+                    let (slope, lift) = if p.clear {
                         (0.62, 0.03)
                     } else if p.dark {
                         (0.66, 0.055)
@@ -309,6 +341,10 @@ impl Glass {
         }
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&lip)?;
 
+        if let Some(b) = &*self.seen.borrow() {
+            self.backdrop.SetBrush(b)?;
+            self.look(false)?;
+        }
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;

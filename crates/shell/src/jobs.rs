@@ -30,6 +30,8 @@ pub enum Msg {
     Net(os::net::Net),
     /// Something was clicked in the control centre.
     Control(liquidows_control::Act),
+    /// What is to be seen through a piece of glass: the screen, the glass, and a swap chain as a raw pointer.
+    Pane(isize, u64, usize),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),

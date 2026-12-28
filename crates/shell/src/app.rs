@@ -198,9 +198,9 @@ pub struct App {
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
-    reached: Vec<isize>,
+    reached: Vec<(isize, Edge)>,
     /// The screen where the pointer called the bar back.
-    pub revealed: Option<isize>,
+    pub revealed: Option<(isize, Edge)>,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -640,8 +640,8 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
-                    self.revealed = Some(s.m.id);
+                if let Some(s) = self.screens.iter().find(|s| !s.out(self.nearest(s)) && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                    self.revealed = Some((s.m.id, self.nearest(s)));
                     self.look_around();
                 }
             }
@@ -894,7 +894,7 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
-        for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
+        for s in self.screens.iter_mut().filter(|s| s.shows(Island::Apps)) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
     }
@@ -1200,6 +1200,13 @@ impl App {
             }),
             Msg::Picked(p) => self.picked(p),
             Msg::Control(a) => self.controlled(a),
+            Msg::Pane(monitor, id, chain) => {
+                // Its reference has come along, so it is let go here whatever becomes of it.
+                let chain = unsafe { <windows::core::IUnknown as windows::core::Interface>::from_raw(chain as _) };
+                if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == monitor) {
+                    s.saw(st, id, &chain);
+                }
+            }
         }
     }
 
@@ -1232,13 +1239,15 @@ impl App {
         };
         self.st.pal = match cfg.look.theme {
             Theme::Black => Palette::black(accent, cfg.look.tint),
-            Theme::Glass => Palette::glass(accent, cfg.look.tint),
+            Theme::Glass => Palette::glass(),
             _ => Palette::new(dark, accent, cfg.look.tint),
         };
+        liquidows_compose::glass::PLAIN.store(self.st.pal.bare, Relaxed);
     }
-    /// Without transparency in Windows there is nothing to blur.
+    /// Without transparency in Windows there is nothing to blur. That is off whenever the battery is spared, too. Bare glass
+    /// does without the blur of Windows, like the control centre, and is what it is either way.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        !self.st.look.transparency && !self.st.pal.bare || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
@@ -1248,7 +1257,9 @@ impl App {
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let (id, link) = (s.m.id, std::sync::Mutex::new(self.link.clone()));
+            let ready = std::sync::Arc::new(move |pane, chain| link.lock().unwrap().send(Msg::Pane(id, pane, chain)));
+            let _ = s.restyle(&self.st, self.motion, solid, wall, ready);
         }
         self.dirty = topic::ALL;
     }
@@ -1489,10 +1500,10 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let areas = s.areas(&self.st);
-            let reaches = |w: &wins::Win| !w.minimized && areas.iter().any(|a| wins::reaches(w.hwnd, s.m.id, *a));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
-                self.reached.push(s.m.id);
+            for (edge, area) in s.areas(&self.st).into_iter().filter(|_| self.st.cfg.bar.hide == Hide::Covered) {
+                if self.st.wins.iter().any(|w| !w.minimized && wins::reaches(w.hwnd, s.m.id, area)) {
+                    self.reached.push((s.m.id, edge));
+                }
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1520,9 +1531,9 @@ impl App {
             }
             self.dirty |= topic::CLOCK;
         }
-        if let Some(m) = self.revealed {
+        if let Some((m, edge)) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s, edge));
             let busy = liquidows_control::shown() || self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
             if !near && !busy {
                 self.revealed = None;
@@ -1544,13 +1555,20 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = |e: Edge| full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&(id, e));
+            let edges = self.st.cfg.bar.edge.both();
             // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
-                self.revealed = Some(id);
+            let under = edges.iter().copied().find(|e| away(*e) && !full && s.out(*e) && self.revealed.is_none() && self.near(s, *e));
+            // Each edge of a bar that is taken apart is on its own. What is open belongs to the one it came out of.
+            let (up, down) = (edges[0], edges.last().copied().unwrap_or(edges[0]));
+            let (away_up, away_down) = (away(up), away(down));
+            if let Some(e) = under {
+                self.revealed = Some((id, e));
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
+            let lower = |p: &Option<Panel>| up != down && p.as_ref().is_some_and(|p| crate::layout::near(&self.st, s.ctx, p.from) == down);
+            let (panel_low, menu_low) = (lower(&self.shown.panel), lower(&self.shown.menu));
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || in_the_corner(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
@@ -1558,16 +1576,18 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let used = |low: bool| panel == Some(false) && !shot && panel_low == low || panel.is_none() && menu && menu_low == low;
+            let dock = !away_down || self.revealed == Some((id, down)) || used(true);
             let side = Side::of(Scene {
-                away,
-                revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                away: away_up,
+                revealed: self.revealed == Some((id, up)),
+                used: used(false),
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
-            if s.side != side {
+            if s.side != side || up != down && s.dock != dock {
                 let from = self.along(&self.screens[n]);
-                self.screens[n].step_aside(&self.st, self.motion, side, from);
+                self.screens[n].step_aside(&self.st, self.motion, side, dock, from);
                 self.dirty |= topic::CLOCK;
             }
             if pointed {
@@ -1593,7 +1613,7 @@ impl App {
         }
     }
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
-    pub fn depth(&self, s: &Overlay) -> Option<i32> {
+    fn depth(&self, s: &Overlay, edge: Edge) -> Option<i32> {
         let (x, y) = self.pointer();
         let from = |e: Edge| match e {
             Edge::Bottom => s.m.y + s.m.h - 1 - y,
@@ -1601,7 +1621,7 @@ impl App {
             Edge::Left => x - s.m.x,
             Edge::Right => s.m.x + s.m.w - 1 - x,
         };
-        (util::monitor_at(x, y) == s.m.id).then(|| from(self.nearest(s)))
+        (util::monitor_at(x, y) == s.m.id).then(|| from(edge))
     }
     /// The edge with something of the bar that the pointer is closest to.
     pub fn nearest(&self, s: &Overlay) -> Edge {
@@ -1617,10 +1637,10 @@ impl App {
         (util::monitor_at(x, y) == s.m.id).then(|| self.st.cfg.bar.edge.along(s.point(x - s.m.x, y - s.m.y)))
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+        self.depth(s, self.nearest(s)).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
-    fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+    fn near(&self, s: &Overlay, edge: Edge) -> bool {
+        self.depth(s, edge).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
     fn power(&mut self) -> bool {

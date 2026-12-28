@@ -51,7 +51,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.pal = Palette::black(st.accent, st.cfg.look.tint);
         }
         if has("glass") {
-            st.pal = Palette::glass(st.accent, st.cfg.look.tint);
+            st.pal = Palette::glass();
         }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {

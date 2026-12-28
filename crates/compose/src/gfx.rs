@@ -45,6 +45,13 @@ fn d3d_device() -> Result<ID3D11Device> {
 }
 
 impl Gfx {
+    /// A brush that shows a swap chain, whoever draws into it, and fills whatever it is given to.
+    pub fn picture(&self, chain: &IUnknown) -> Result<CompositionSurfaceBrush> {
+        let s = unsafe { self.compositor.cast::<ICompositorInterop>()?.CreateCompositionSurfaceForSwapChain(chain)? };
+        let b = self.compositor.CreateSurfaceBrushWithSurface(&s)?;
+        b.SetStretch(CompositionStretch::Fill)?;
+        Ok(b)
+    }
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {

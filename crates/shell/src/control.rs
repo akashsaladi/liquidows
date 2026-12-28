@@ -47,7 +47,7 @@ impl App {
             self.close(false);
             // A bar that hides comes out for it, so there is a block to come out of. It leaves again once this is closed.
             if self.revealed.is_none() && !self.covered.contains(&id) && self.screen(id).is_some_and(|s| s.side != Side::Here) {
-                self.revealed = Some(id);
+                self.revealed = Some((id, self.st.cfg.bar.edge.both()[0]));
                 self.after(Tick::Look, 400);
                 self.aside();
             }

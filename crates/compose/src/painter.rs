@@ -301,7 +301,7 @@ impl<'a> Painter<'a> {
         self.fill_gradient(a, radius, &crate::glass::LENS.map(|s| (s.0, w.alpha(s.1))), false);
         let e = a.inset(0.6, 0.6);
         let q = (radius - 0.6).max(0.0).min(e.w / 2.0).min(e.h / 2.0);
-        if let Some(b) = self.gradient(&crate::glass::FRINGE, (e.x, e.y), (e.right(), e.bottom())) {
+        if let Some(b) = self.gradient(&crate::glass::fringe(), (e.x, e.y), (e.right(), e.bottom())) {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(e), radiusX: q, radiusY: q }, &b, 1.2, None) }
         }
     }
