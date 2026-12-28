@@ -64,6 +64,10 @@ The Glass theme has no colour of its own (`Palette::bare`). Its glass is that of
 - With nothing on show nothing runs, and after three minutes the graphics card gets everything back.
 - This glass does not need the transparency effects of Windows, which are off while Energy saver is on.
 
+The Black theme (`Palette::clear`) uses the same pictures with its black tint over them. With `look.black = "semi"` only the bar is glass:
+`views::plain` says what is not, and there `Glass::close` puts a plain colour over the backdrop. An island that opens into a panel fades from one to
+the other, and what is plain needs no picture.
+
 ## Control Center
 
 `control` draws itself, in a window and on a thread of its own, because glass that bends what is behind it has to see the screen without

@@ -53,7 +53,7 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 - Quiet, dark or light, microphone, power saving, screenshot, colour picker, night light and cast.
 - At the bottom: battery and power mode, accessibility, lock, settings, and a menu to turn the computer off.
 
-Colours follow the wallpaper. There are Black, Dark and Light themes, keyboard control everywhere, names and values for screen readers,
+Colours follow the wallpaper. There are Glass, Black, Dark and Light themes, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations.
 
 **Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
@@ -153,8 +153,8 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - The Control Center cannot be seen in screenshots, recordings and shared screens, because its glass has to see the screen without itself.
-  With the Glass theme that goes for the bar and all panels. Choose another theme if they have to be in the picture.
-- The Glass theme takes 20 to 25 MB more than the others.
+  With the Glass and Black themes that goes for the bar and all panels. Choose Dark or Light if they have to be in the picture.
+- The Glass and Black themes take 20 to 25 MB more than the others.
 - The Control Center has not been tried on several monitors or on an HDR screen.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="112" alt="Liquidows logo: a glass drop split by a wave">
+<img src="docs/images/logo.png" width="112" alt="Liquidows logo: a glass drop cut into four by a wave and a line">
 
 # Liquidows
 
@@ -53,7 +53,7 @@ no browser engine and no account, and the taskbar comes back when you quit it.
 - **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
 - **Any side:** the bar can be at the bottom, top, left or right, or taken apart as a *Setup*: a dock below, the pill in the middle above, the rest in the corners.
-- **Themes:** Glass, Black, Dark, Light, or the same as Windows, in 16 languages.
+- **Themes:** Glass, Black (semi or full glass), Dark, Light, or the same as Windows, in 16 languages.
 
 > **State:** early. So far it has been tried on one laptop only. `liquidows --try` starts it next to the normal taskbar and changes nothing.
 
@@ -65,9 +65,9 @@ Measured on a Ryzen 5 3550H laptop, one 1920×1080 screen at 125 %, Windows 11 b
 
 | | |
 |---|---:|
-| Private memory at rest, Glass theme | 52–56 MB |
+| Private memory at rest, Glass and Black themes | 52–56 MB |
 | Private memory at rest, other themes | 29–34 MB |
-| Processor at rest, Glass theme | under 1 % of one core |
+| Processor at rest, Glass and Black themes | under 1 % of one core |
 | Watcher process that brings the taskbar back | 2 MB |
 | Control Center, from the click to the first picture | about 0.03 s |
 | The same without pointing at it first, for example with a shortcut | 0.3–0.5 s |
@@ -152,10 +152,12 @@ Nothing is hidden and no keys are taken. Start it without `--try` when you want 
 ```toml
 [look]
 theme = "glass"   # glass, black, dark, light or auto
+black = "semi"    # in the black theme: semi (bar and Control Center) or full glass
 tint = 0.34       # lower is clearer
 
 [bar]
 edge = "setup"    # bottom, top, left, right or setup
+edge_light = true # the light where the pointer brings the bar back
 ```
 
 ---
@@ -208,7 +210,7 @@ Everything is kept in `%LOCALAPPDATA%\Liquidows`:
 | Problem | Fix |
 |---|---|
 | The Windows taskbar is missing | Run `liquidows --restore` |
-| The Control Center, or everything in the Glass theme, is missing from a screenshot | That is on purpose: the glass has to see the screen without itself. The other themes keep the bar and panels in the picture |
+| The Control Center, or everything in the Glass and Black themes, is missing from a screenshot | That is on purpose: the glass has to see the screen without itself. The other themes keep the bar and panels in the picture |
 | Windows warns about the file | The program is not signed yet |
 | It ended by itself | Open an issue and add `crash.txt` |
 

@@ -14,12 +14,14 @@ What is under a version here becomes the text of its release, and what the progr
 - Buttons to mute the microphone and to save power, and everything else quick settings had. There is one Control Center and nothing behind it.
 - The bar can stand on the left and on the right too, with everything in it upright.
 - A fifth place called Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it. Each edge hides and comes back on its own.
-- A Glass theme made of the same glass as the Control Center, everywhere and without any colour, and a Black one you can see through, next to Dark, Light and Like Windows.
-- A palette of greens and blues, and a new logo.
+- A Glass theme made of the same glass as the Control Center, everywhere and without any colour, and a Black one, next to Dark, Light and Like Windows.
+- The Black theme comes as semi glass, where only the bar, the dock and the Control Center are glass and everything that opens is plain black, or as full glass, panels and settings included.
+- The light at the edge of the screen, where the pointer brings the bar back, can be switched off.
+- A palette of greens and blues, and a new logo: a drop cut into four by a wave and a line.
 
 ### Fixed
 
-- The Glass theme stays glass while Energy saver is on. Windows turns its transparency off then, and everything looked grey.
+- The Glass and Black themes stay glass while Energy saver is on. Windows turns its transparency off then, and everything looked grey.
 - The keyboard goes back to where you were writing when a page of the Control Center is closed, and at once when the Control Center is.
 - A double click on a tile counts once.
 - The glass is right on screens that stand on their side, and moves at the right speed on each screen.
