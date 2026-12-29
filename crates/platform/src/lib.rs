@@ -6,6 +6,7 @@ pub mod activate;
 pub mod agents;
 pub mod apps;
 pub mod audio;
+pub mod banners;
 pub mod clipboard;
 pub mod files;
 pub mod image;

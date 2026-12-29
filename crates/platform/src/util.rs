@@ -96,6 +96,22 @@ pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
     }
     out
 }
+/// All texts of a key, whatever they are called.
+pub fn reg_texts(root: HKEY, path: &str) -> Vec<String> {
+    let mut names = vec![];
+    unsafe {
+        let mut k = HKEY::default();
+        if RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k).is_ok() {
+            let (mut b, mut n) = ([0u16; 256], 256);
+            while RegEnumValueW(k, names.len() as u32, Some(PWSTR(b.as_mut_ptr())), &mut n, None, None, None, None).is_ok() {
+                names.push(String::from_utf16_lossy(&b[..n as usize]));
+                n = 256;
+            }
+            let _ = RegCloseKey(k);
+        }
+    }
+    names.iter().filter_map(|n| reg_text(root, path, n)).collect()
+}
 pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
     let b = reg_bytes(root, path, name)?;
     Some(text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()))

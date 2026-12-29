@@ -40,6 +40,14 @@ pub fn open(sender: &str, launch: &str) -> bool {
     }
 }
 
+/// Press a button of a notification. Only a program with a class for it hears which one.
+pub fn press(sender: &str, says: &str) -> bool {
+    listens(sender) && open(sender, says)
+}
+pub fn listens(sender: &str) -> bool {
+    who(sender).is_some()
+}
+
 /// The class that takes the clicks. There are three places to say so.
 fn who(sender: &str) -> Option<GUID> {
     let guid = |s: &str| GUID::try_from(s.trim_matches(['{', '}'])).ok();
