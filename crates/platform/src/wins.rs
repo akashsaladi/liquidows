@@ -174,6 +174,41 @@ fn owner_of(h: HWND) -> Owner {
     }
 }
 
+/// Give the keyboard to the window below. Says whether it is with somebody else then.
+pub(crate) fn hand_down(h: HWND) -> bool {
+    unsafe {
+        if GetForegroundWindow() != h {
+            return true;
+        }
+        // What always lies above is seldom what somebody is writing in.
+        let mut best = None;
+        let mut next = GetWindow(h, GW_HWNDNEXT);
+        while let Ok(n) = next {
+            if on_taskbar(n) && !IsIconic(n).as_bool() {
+                if !WINDOW_EX_STYLE(GetWindowLongW(n, GWL_EXSTYLE) as u32).contains(WS_EX_TOPMOST) {
+                    best = Some(n);
+                    break;
+                }
+                best = best.or(Some(n));
+            }
+            next = GetWindow(n, GW_HWNDNEXT);
+        }
+        if let Some(n) = best {
+            crate::util::foreground(n);
+        }
+        GetForegroundWindow() != h
+    }
+}
+/// The app a window belongs to, by its own id if it has one, or else its path.
+pub fn app_id(h: isize) -> String {
+    let o = owner_of(hwnd(h));
+    if o.aumid.is_empty() {
+        o.exe
+    } else {
+        o.aumid
+    }
+}
+
 impl Lister {
     /// Front to back.
     pub fn list(&self) -> Vec<Win> {
@@ -582,6 +617,8 @@ pub enum Change {
     Taskbar,
     /// A window like the one Windows shows the volume in; which one.
     Bubble(isize),
+    /// A window of a program that shows calls by itself. It may be one.
+    Caller(isize),
 }
 
 /// Report `Change::Moved` as well.
@@ -621,6 +658,7 @@ pub fn watch(post: Post<Change>) {
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
                     ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
+                    _ if crate::calls::knows(h) => return tell(Change::Caller(id(h))),
                     _ => return,
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
