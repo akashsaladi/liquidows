@@ -23,6 +23,7 @@ mod update;
 mod views;
 mod win;
 
+use liquidows_platform::banners::{self, Whose};
 use liquidows_platform::{taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -33,7 +34,7 @@ const HELP: &str = "liquidows [option]
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
   --control     open or close the control centre of the running copy
-  --restore     bring the Windows taskbar back
+  --restore     bring the Windows taskbar and its notifications back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
   --version";
@@ -73,7 +74,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        "--restore" => taskbar::restore(),
+        "--restore" => {
+            banners::restore(Whose::Anybody);
+            taskbar::restore();
+        }
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
@@ -118,8 +122,9 @@ fn run(trial: bool) {
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("LIQUIDOWS_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, hands_off: var("LIQUIDOWS_TEST").is_some(), screens };
+    // A copy that did not end properly may have left Windows quiet, and the taskbar hidden.
+    banners::restore(Whose::Nobody);
     if !trial {
-        // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
     }
@@ -132,11 +137,13 @@ fn run(trial: bool) {
     match std::panic::catch_unwind(|| app::start(how)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
+            banners::give_back(PATIENCE);
             taskbar::give_back(PATIENCE);
             install::failed(&e);
             std::process::exit(1);
         }
         Err(_) => {
+            banners::give_back(PATIENCE);
             taskbar::give_back(PATIENCE);
             std::process::exit(guard::PANIC as i32);
         }

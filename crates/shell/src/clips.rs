@@ -309,13 +309,14 @@ impl App {
         if self.st.toast.as_ref().is_some_and(|t| t.note.aumid.starts_with(SNIPPING)) {
             self.st.toast = None;
         }
+        self.waiting.retain(|n| !n.aumid.starts_with(SNIPPING));
         // The old one makes room.
         if self.panel() == Some(&What::Shot) {
             self.close(false);
         }
         let away = !self.motion.flight().is_zero();
         let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
-        self.st.shot = Some(Shot { id, until, away });
+        self.st.shot = Some(Shot { id, since: now, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
     }

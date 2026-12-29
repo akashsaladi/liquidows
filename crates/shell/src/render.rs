@@ -17,6 +17,7 @@ use liquidows_core::removal::{Entry, Remove};
 use liquidows_core::stash::{Picture, Sort, StashKind};
 use liquidows_core::store::{OwnEvent, Todo};
 use liquidows_core::tasks::Task;
+use liquidows_core::toast::{self, Button};
 use liquidows_core::usage::{Plan, Window};
 use liquidows_core::{rect, Rect};
 use liquidows_platform as os;
@@ -275,7 +276,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
-                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
+                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), since: Instant::now(), until: soon, to: To::Sender }),
+                    "call" => {
+                        let b = |label: &str, yes| Button { label: label.into(), says: "x".into(), link: false, yes: Some(yes) };
+                        let buttons = vec![b("Decline", false), b("Accept", true)];
+                        st.calls = st
+                            .notes
+                            .first()
+                            .map(|n| Caller { note: os::notify::Note { body: "WhatsApp".into(), kind: toast::Kind::Call, buttons, ..n.clone() }, until: soon, rings: false })
+                            .into_iter()
+                            .collect();
+                    }
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
@@ -333,7 +344,7 @@ fn copy(st: &mut State) {
     put(StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), r"C:\Windows\win.ini".into()]), 120, None);
     put(StashKind::Text("https://www.rust-lang.org/learn".into()), 50, None);
     if let Some(i) = st.stash.items.iter().find(|i| i.shot()) {
-        st.shot = Some(Shot { id: i.id, until: Instant::now() + Duration::from_secs(60), away: false });
+        st.shot = Some(Shot { id: i.id, since: Instant::now(), until: Instant::now() + Duration::from_secs(60), away: false });
     }
 }
 
@@ -690,9 +701,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         title: title.into(),
         body: body.into(),
         at: utc - ago,
-        face: None,
-        link: None,
-        launch: None,
+        ..Default::default()
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

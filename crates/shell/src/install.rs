@@ -123,6 +123,7 @@ pub fn uninstall() -> Done {
     let to = home().join("liquidows.exe");
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
+    liquidows_platform::banners::restore(liquidows_platform::banners::Whose::Anybody);
     taskbar::restore();
     if claude_undo().is_ok() {
         // Both were only there to give the status line back.

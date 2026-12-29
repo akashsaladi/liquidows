@@ -213,8 +213,11 @@ impl App {
                 }
             }
             Act::NoteOpen(id) => {
-                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
-                let own = note.as_ref().is_some_and(|n| n.link.is_none() && n.launch.is_some());
+                let calling = self.st.calls.iter().map(|c| &c.note).find(|n| n.id == id);
+                let call = calling.is_some();
+                let note = calling.or(self.st.notes.iter().find(|n| n.id == id)).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                // Taking away the notification of a call may end it.
+                let own = call || note.as_ref().is_some_and(|n| n.link.is_none() && n.launch.is_some());
                 if own {
                     self.forget(id);
                 } else {
@@ -232,6 +235,9 @@ impl App {
                             if !liquidows_platform::activate::open(&n.aumid, n.launch.as_deref().unwrap_or_default()) {
                                 link.send(crate::jobs::Msg::Sender(sender));
                             }
+                            if call {
+                                return;
+                            }
                             // Some programs look for it there once more before they open it.
                             std::thread::sleep(Duration::from_millis(1500));
                             if let Some(n) = notes {
@@ -244,9 +250,32 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::CallHide(id) => {
+                self.st.calls.retain(|c| c.note.id != id);
+                self.dirty |= topic::NOTES;
+            }
+            Act::NoteButton(id, i) => {
+                let Some((note, b)) = self.st.calls.iter().find(|c| c.note.id == id).and_then(|c| Some((c.note.clone(), c.note.buttons.get(i)?.clone()))) else { return };
+                self.answered.push(id);
+                self.forget(id);
+                if b.link {
+                    return self.act(Act::Url(b.says), at);
+                }
+                let sender = self.st.sender(&note);
+                self.expect();
+                self.close(false);
+                let link = self.link.clone();
+                util::thread("answer", move || {
+                    // The program takes its notification away itself. If it does not listen, it is at least there to answer in.
+                    if !liquidows_platform::activate::press(&note.aumid, &b.says) {
+                        link.send(crate::jobs::Msg::Sender(sender));
+                    }
+                });
+            }
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.waiting.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -515,6 +544,8 @@ impl App {
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;
         }
+        self.st.calls.retain(|c| c.note.id != id);
+        self.waiting.retain(|n| n.id != id || id == 0);
         self.dirty |= topic::NOTES;
     }
     pub fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {

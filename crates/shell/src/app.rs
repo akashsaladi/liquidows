@@ -10,6 +10,7 @@ use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use liquidows_compose::{Bitmap, Gfx};
 use liquidows_core::agents::{Agent, Phase};
+use liquidows_core::banners::Hush;
 use liquidows_core::color::{Color, Palette};
 use liquidows_core::config::{Agents, BlackGlass, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use liquidows_core::edit::TextBox;
@@ -17,13 +18,14 @@ use liquidows_core::i18n::tr;
 use liquidows_core::release::{Memory, News, Version};
 use liquidows_core::stash::StashKind;
 use liquidows_core::store::{self, KeptTimer};
+use liquidows_core::toast::Kind;
 use liquidows_core::tray_menu::{self, Foreground, MenuFocus};
 use liquidows_core::usage::{self, Turn};
 use liquidows_core::{rect, Rect};
 use liquidows_motion::{Motion, Speed, Style};
 use liquidows_platform as os;
-use liquidows_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use liquidows_platform::{audio, banners, keys, media, net, notify, power, taskbar, tray, util, wins};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,6 +38,19 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 /// Until a pill that comes out of the edge can be read. The time it stays begins then.
 const COMES: Duration = Duration::from_millis(600);
+/// How long the pill keeps something that others wait behind, and how many may wait. The rest is in the home panel.
+const BRIEFLY: Duration = Duration::from_millis(2500);
+const WAITING: usize = 8;
+/// So many letters the pill has room for.
+const LINE: usize = 44;
+/// What is pointed at stays, but for no longer than that if another one waits.
+const POINTED: Duration = Duration::from_secs(10);
+/// So many of them for somebody who has been away.
+const RECENT: usize = 3;
+/// A reminder stays longer than a message, as nobody is waiting for it.
+const REMINDS: Duration = Duration::from_secs(30);
+/// Nobody lets it ring for longer. By then the program has usually taken its notification away.
+const RINGS: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -208,11 +223,26 @@ pub struct App {
     pub revealed: Option<(isize, Edge)>,
     pub game: bool,
     visible: bool,
+    display: bool,
+    locked: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
-    /// The last notification shown, and when.
-    said: (String, Instant),
+    /// The last notifications shown, and when.
+    said: VecDeque<(String, Instant)>,
+    /// Those that came while another one was being read.
+    pub waiting: VecDeque<notify::Note>,
+    /// Calls that were answered here. Windows may still list them.
+    pub answered: Vec<u32>,
+    /// We hear of notifications, so nobody else has to show them.
+    heard: bool,
+    /// What Windows was last asked to keep to itself.
+    hush: Option<Hush>,
+    /// How often the listener had turned at the last look, and whether that goes on.
+    turns: (u32, Instant),
+    alive: bool,
+    /// So many looks nobody has watched over us.
+    unguarded: u32,
     /// When the drop was last heard.
     plopped: Option<Instant>,
     /// How many times in a row the screens could not be set up.
@@ -285,6 +315,9 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        if !run.trial && !run.hands_off {
+            banners::start(link.post(Msg::Hushed));
+        }
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -334,9 +367,18 @@ impl App {
             revealed: None,
             game: false,
             visible: true,
+            display: true,
+            locked: false,
             listening: None,
             used: (String::new(), util::now()),
-            said: (String::new(), Instant::now()),
+            said: VecDeque::new(),
+            waiting: VecDeque::new(),
+            heard: false,
+            hush: None,
+            answered: vec![],
+            turns: (0, Instant::now()),
+            alive: true,
+            unguarded: 0,
             plopped: None,
             failed: 0,
             tray_click: None,
@@ -457,6 +499,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.next_waiting();
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -551,11 +594,15 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.call().map(|c| c.until), self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
+        self.hush();
+        // Windows rings by itself for the calls it shows.
+        let may = self.st.cfg.alerts.sound && !self.quiet() && !self.game && !self.run.hands_off;
+        os::plop::ring(self.st.call().filter(|c| may && c.rings).map(|c| c.note.id));
         let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
@@ -580,6 +627,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.look_after();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -611,10 +659,11 @@ impl App {
                 // It stays while it is pointed at, as somebody is reading it.
                 let read = matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
                 match &mut self.st.toast {
-                    Some(t) if t.until <= now && read => t.until = now + Duration::from_millis(1200),
+                    Some(t) if t.until <= now && read && (self.waiting.is_empty() || now < t.since + POINTED) => t.until = now + Duration::from_millis(1200),
                     Some(t) if t.until <= now => self.st.toast = None,
                     _ => {}
                 }
+                self.st.calls.retain(|c| c.until > now);
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
                     if self.soft && self.panel() == Some(&What::Code) {
@@ -817,9 +866,12 @@ impl App {
                 self.refresh_power();
             }
             Ev::Visible(on) => {
-                self.screen_time();
-                self.visible = on;
-                self.dirty |= topic::CLOCK;
+                self.display = on;
+                self.seen();
+            }
+            Ev::Locked(on) => {
+                self.locked = on;
+                self.seen();
             }
             Ev::Power => {
                 if self.power() {
@@ -1020,6 +1072,7 @@ impl App {
                 self.dirty |= topic::PRIVACY;
             }
             Msg::Notes(e) => self.notes(e),
+            Msg::Hushed(h) => self.st.hushed = h,
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
@@ -1374,6 +1427,7 @@ impl App {
                 taskbar::give_back(Duration::ZERO);
             }
         }
+        self.hush();
         self.wallpaper();
         self.look_around();
     }
@@ -1626,14 +1680,14 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
+    /// Has the pill something to say that is worth coming out for? Over a video only the volume is, and a call that is nowhere else.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
-        let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
-        let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
+        let code = self.new_code();
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let call = !self.game && st.call().is_some_and(|c| !full || c.rings || st.cfg.alerts.calls);
+        st.volume_until.is_some_and(|t| t > now) || call || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1840,6 +1894,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
+                self.st.unkept = notify::unkept();
                 self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
@@ -1920,14 +1975,20 @@ impl App {
             return;
         }
         match e {
-            notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Denied => (self.st.notes_denied, self.heard) = (true, false),
             notify::Event::All(v, new) => {
-                self.st.notes_denied = false;
+                (self.st.notes_denied, self.heard, self.alive) = (false, true, true);
+                self.answered.retain(|id| v.iter().any(|n| n.id == *id));
                 self.st.notes = v;
+                self.st.notes.retain(|n| !self.answered.contains(&n.id));
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                // Somebody has given up, or it was answered elsewhere.
+                let there = |id: u32| id == 0 || self.st.notes.iter().any(|n| n.id == id);
+                self.st.calls.retain(|c| there(c.note.id));
+                self.waiting.retain(|n| there(n.id));
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
@@ -1943,37 +2004,178 @@ impl App {
         // The same thing said twice: by a program and by the phone, or as a balloon that Windows
         // turns into a notification.
         let text = format!("{}\n{}", n.title, n.body);
-        let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
-        self.said = (text, Instant::now());
+        // A balloon and the notification made of it differ in their spaces.
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.said.retain(|s| s.1.elapsed() < Duration::from_secs(4));
+        let again = self.said.iter().any(|s| s.0 == text) && n.kind != Kind::Call;
+        self.said.push_back((text, Instant::now()));
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
         // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+        if self.st.cfg.alerts.agents != Agents::Off && self.st.agents.is_some() && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-        if self.st.cfg.alerts.codes {
+        // The number of somebody who calls is no code.
+        if self.st.cfg.alerts.codes && n.kind != Kind::Call {
             if let Some(d) = liquidows_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.dirty |= topic::PILL;
                 if !self.quiet() {
+                    // The message it interrupts goes on afterwards.
+                    self.put_back();
+                    crate::uia::announce(self, &format!("{} {}", n.title, n.body));
                     self.plop();
                 }
                 return;
             }
         }
-        if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.plop();
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + COMES + secs, to: To::Sender });
-            self.dirty |= topic::NOTES;
+        if !self.st.cfg.alerts.in_pill || self.quiet() {
+            return;
+        }
+        let windows = self.st.cfg.hushes().is_some() && self.st.hushed.hush.is_some() && self.st.hushed.shows(n.kind, &n.aumid);
+        if n.kind == Kind::Call {
+            // During a game it is left to Windows, as nobody could press anything here.
+            if !self.game {
+                self.called(n);
+            }
+            return;
+        }
+        if windows {
+            return;
+        }
+        crate::uia::announce(self, &format!("{} {} {}", n.app, n.title, n.body));
+        self.plop();
+        let (now, held, read) = (Instant::now(), self.held(), self.pointed_at());
+        match &mut self.st.toast {
+            Some(t) if t.until > now => {
+                let shown = t.since + COMES + BRIEFLY;
+                let next = if now < shown { joined(&t.note, &n) } else { Some(n.clone()) };
+                let next = next.filter(|_| !held && self.waiting.is_empty() && same_chat(&t.note, &n));
+                if let Some(n) = next {
+                    // The next line of the same chat.
+                    *t = Toast { until: now + COMES + time(&self.st.cfg, &n), note: n, since: now, to: To::Sender };
+                } else {
+                    // Whoever is about to click on it gets what they see.
+                    if !read {
+                        t.until = t.until.min(shown).max(now);
+                    }
+                    self.wait(n);
+                }
+            }
+            _ if held || !self.waiting.is_empty() => self.wait(n),
+            _ => self.st.toast = Some(Toast { until: now + COMES + time(&self.st.cfg, &n), note: n, since: now, to: To::Sender }),
+        }
+        self.dirty |= topic::NOTES;
+    }
+    /// Somebody is calling. Who rings is decided now: whatever changes meanwhile, Windows neither begins nor stops in the middle.
+    fn called(&mut self, n: notify::Note) {
+        self.put_back();
+        let rings = self.st.hushed.owes(Kind::Call, &n.aumid);
+        // Something open may have grown out of the pill. If the call is nowhere else, it makes room.
+        if !self.st.hushed.shows(Kind::Call, &n.aumid) && self.pill_is_open() {
+            self.close(false);
+        }
+        crate::uia::announce(self, &format!("{} {}", n.title, n.body));
+        let now = Instant::now();
+        self.st.calls.retain(|c| c.until > now && c.note.id != n.id);
+        self.st.calls.push(Caller { note: n, until: now + RINGS, rings });
+        self.dirty |= topic::NOTES;
+    }
+    /// Has a panel grown out of the pill? Then there is none.
+    fn pill_is_open(&self) -> bool {
+        self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&self.st, &p.what) == Some(Island::Pill))
+    }
+    fn pointed_at(&self) -> bool {
+        matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)))
+    }
+    /// A code is on offer, and has not been for long.
+    fn new_code(&self) -> bool {
+        let (now, secs) = (Instant::now(), Duration::from_secs(self.st.cfg.alerts.seconds as u64));
+        self.st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE))
+    }
+    /// The pill has something more pressing to say, or cannot be seen. What comes meanwhile waits.
+    fn held(&self) -> bool {
+        !self.visible || self.st.call().is_some() || self.new_code() || self.pill_is_open()
+    }
+    fn wait(&mut self, n: notify::Note) {
+        // One for each chat, the latest at the end.
+        let old = self.waiting.iter().position(|w| same_chat(w, &n)).and_then(|i| self.waiting.remove(i));
+        self.waiting.push_back(old.and_then(|o| joined(&o, &n)).unwrap_or(n));
+        if self.waiting.len() > WAITING {
+            self.waiting.pop_front();
         }
     }
-    /// Let a drop be heard, for what comes by itself and can be seen. Says whether it may be.
+    /// What the pill is saying makes room and is said again later.
+    fn put_back(&mut self) {
+        if let Some(t) = self.st.toast.take_if(|t| t.until > Instant::now() && t.to == To::Sender) {
+            self.waiting.push_front(t.note);
+        }
+    }
+    /// Those that came together are told one after the other.
+    fn next_waiting(&mut self) {
+        // Whoever has the list in front of them sees them there. What has no number is not in it.
+        if self.visible && self.panel() == Some(&What::Home) && self.st.tab == Tab::Notes && self.st.cfg.home.notifications {
+            self.waiting.retain(|n| n.id == 0);
+        }
+        if self.waiting.is_empty() || self.st.toast.as_ref().is_some_and(|t| t.until > Instant::now()) || self.held() {
+            return;
+        }
+        if self.quiet() {
+            return self.waiting.clear();
+        }
+        let Some(n) = self.waiting.pop_front() else { return };
+        let time = if self.waiting.is_empty() { time(&self.st.cfg, &n) } else { BRIEFLY };
+        self.st.toast = Some(Toast { note: n, since: Instant::now(), until: Instant::now() + COMES + time, to: To::Sender });
+        self.dirty |= topic::NOTES;
+    }
+    /// How much Windows is to keep to itself: only while we hear of notifications, and calls only while they can be taken here.
+    fn hush(&mut self) {
+        let can = self.heard && self.alive && self.failed < GIVE_BACK && !self.run.trial && !self.run.hands_off;
+        let most = !self.visible || self.game || self.quiet();
+        let want = self.st.cfg.hushes().filter(|_| can).map(|h| if most { Hush::Most } else { h });
+        // Not in the middle of a call: whoever has begun to ring goes on.
+        let calls = want.is_some() && self.hush.is_some() && self.st.call().is_some();
+        if want != self.hush && !calls {
+            self.hush = want;
+            banners::want(want);
+        }
+    }
+    /// Is everybody still there who has to be, for Windows to be quiet and to be loud again?
+    fn look_after(&mut self) {
+        if self.run.trial {
+            return;
+        }
+        if self.turns.1.elapsed() > Duration::from_secs(10) {
+            let turns = notify::turns();
+            // None yet: nobody has listened so far.
+            self.alive = turns != self.turns.0 || turns == 0;
+            self.turns = (turns, Instant::now());
+        }
+        banners::look();
+        // It may be on its way just now.
+        self.unguarded = if crate::guard::there() { 0 } else { self.unguarded + 1 };
+        if self.unguarded > 1 {
+            self.unguarded = 0;
+            crate::guard::start();
+        }
+    }
+    /// The display was switched, or the computer locked.
+    fn seen(&mut self) {
+        self.screen_time();
+        self.visible = self.display && !self.locked;
+        // Whoever comes back is told the latest, not everything.
+        while self.visible && self.waiting.len() > RECENT {
+            self.waiting.pop_front();
+        }
+        self.dirty |= topic::CLOCK;
+    }
+    /// Let a drop be heard, for what comes by itself. Says whether it may be. Not in a game or over a film, but for somebody who has only
+    /// locked the computer.
     fn plop(&mut self) -> bool {
-        let seen = self.visible && !self.game && self.screens.iter().any(|s| !self.covered.contains(&s.m.id));
+        let seen = !self.game && self.screens.iter().any(|s| !self.covered.contains(&s.m.id));
         if !self.st.cfg.alerts.sound || !seen || self.run.hands_off {
             return false;
         }
@@ -1986,8 +2188,11 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: liquidows_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, launch: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + COMES + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        self.put_back();
+        // What we said before is old by now.
+        self.waiting.retain(|n| n.app != liquidows_core::APP);
+        let n = notify::Note { id: 0, app: liquidows_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), ..Default::default() };
+        self.st.toast = Some(Toast { note: n, since: Instant::now(), until: Instant::now() + COMES + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -2072,7 +2277,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, launch: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), ..Default::default() });
                 }
             }
         }
@@ -2274,6 +2479,9 @@ impl App {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
             self.st.notes_denied = false;
+            self.heard = false;
+            // A new one listens now. The old one has stopped because it was told to.
+            (self.alive, self.turns) = (true, (notify::turns(), Instant::now()));
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
@@ -2339,8 +2547,11 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
+        os::plop::ring(None);
         if !self.run.trial {
-            taskbar::give_back(Duration::from_secs(2));
+            taskbar::give_back(Duration::ZERO);
+            banners::give_back(Duration::from_secs(1));
+            taskbar::finish(Duration::from_secs(2));
         }
     }
 
@@ -2359,6 +2570,29 @@ impl App {
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
 /// instead of opening Liquidows's bar and Start menu underneath it.
+/// From the same program and under the same title, which is the name of whoever writes.
+fn same_chat(a: &notify::Note, b: &notify::Note) -> bool {
+    (&a.aumid, &a.title) == (&b.aumid, &b.title)
+}
+/// Two that came so close together that nobody can have read the first. The pill has one line for both, so not if they are long.
+fn joined(a: &notify::Note, b: &notify::Note) -> Option<notify::Note> {
+    if a.body.is_empty() || a.body == b.body {
+        return Some(b.clone());
+    }
+    let body = format!("{}\n{}", a.body, b.body);
+    // Chinese, Japanese and Korean take twice the room.
+    let wide: usize = body.chars().map(|c| 1 + (c >= '\u{1100}') as usize).sum();
+    (wide <= LINE).then(|| notify::Note { body, ..b.clone() })
+}
+/// How long it stays when nothing else waits.
+fn time(cfg: &Config, n: &notify::Note) -> Duration {
+    let secs = Duration::from_secs(cfg.alerts.seconds as u64);
+    if n.kind == Kind::Reminder {
+        secs.max(REMINDS)
+    } else {
+        secs
+    }
+}
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
@@ -2382,6 +2616,25 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_lines_of_a_chat_become_one() {
+        let note = |title: &str, body: &str, id| notify::Note { id, aumid: "chat".into(), title: title.into(), body: body.into(), ..Default::default() };
+        let (a, b) = (note("Ada", "Are you coming?", 1), note("Ada", "I am outside", 2));
+        assert!(same_chat(&a, &b) && !same_chat(&a, &note("Jan", "Hi", 3)));
+        let both = joined(&a, &b).unwrap();
+        assert_eq!((both.body.as_str(), both.id), ("Are you coming?\nI am outside", 2), "a click answers the latest");
+        assert_eq!(joined(&a, &note("Ada", "Are you coming?", 4)).unwrap().body, "Are you coming?");
+        // There would be nothing to see of the second one.
+        assert_eq!(joined(&note("Ada", "I have been standing in front of the house for a while", 5), &b), None);
+        assert_eq!(joined(&note("Ada", "家の前でもうしばらく待っています", 6), &note("Ada", "早く来てください", 7)), None);
+    }
+    #[test]
+    fn a_reminder_stays_longer() {
+        let cfg = Config::default();
+        let of = |kind| time(&cfg, &notify::Note { kind, ..Default::default() });
+        assert!(of(Kind::Reminder) > of(Kind::Plain) && of(Kind::Plain).as_secs() == cfg.alerts.seconds as u64);
+    }
 
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {

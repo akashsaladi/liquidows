@@ -1,5 +1,6 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
-//! Windows taskbar comes back.
+//! Windows taskbar comes back, and so do the banners of its notifications.
+use liquidows_platform::banners::{self, Whose};
 use liquidows_platform::{taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -26,10 +27,22 @@ pub fn detach(pid: u32) {
     spawn("--watch", pid);
 }
 
+/// Held by the guard of a process as long as it is there.
+fn post(pid: u32) -> HSTRING {
+    HSTRING::from(format!("Local\\LiquidowsGuard-{pid}"))
+}
+/// Does anybody watch over this process?
+pub fn there() -> bool {
+    held(&post(std::process::id()))
+}
+
 /// The guard itself.
 pub fn watch(pid: u32) {
+    // Never closed: it goes with the process.
+    let _here = unsafe { CreateMutexW(None, false, &post(pid)) };
     let code = unsafe {
         let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            banners::restore(Whose::Of(pid));
             return taskbar::restore();
         };
         // Holds almost nothing in memory while it waits.
@@ -41,6 +54,7 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    let mut loud = banners::restore(Whose::Of(pid));
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();
@@ -55,6 +69,14 @@ pub fn watch(pid: u32) {
             let _ = Command::new(exe).spawn();
         }
         return;
+    }
+    // The service may be starting again.
+    for _ in 0..30 {
+        if loud {
+            break;
+        }
+        std::thread::sleep(second);
+        loud = banners::restore(Whose::Of(pid));
     }
     // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back,
     // unless another copy has taken over.
@@ -77,7 +99,10 @@ fn name() -> HSTRING {
     HSTRING::from(format!("Local\\LiquidowsShell-{id:016x}"))
 }
 fn running() -> bool {
-    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name()).map(|m| CloseHandle(m)).is_ok() }
+    held(&name())
+}
+fn held(name: &HSTRING) -> bool {
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, name).map(|m| CloseHandle(m)).is_ok() }
 }
 /// `true` when this is the only instance using this data folder.
 pub fn alone() -> bool {

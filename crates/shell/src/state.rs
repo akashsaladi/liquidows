@@ -1,6 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use liquidows_compose::Bitmap;
 use liquidows_core::agents::{Agent, Phase};
+use liquidows_core::banners::Quiet;
 use liquidows_core::color::{Color, Palette};
 use liquidows_core::config::{Agents, AppsOn, Config, Island};
 use liquidows_core::date::{minutes, Date};
@@ -194,6 +195,10 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// Press this button of a notification, counted from 0.
+    NoteButton(u32, usize),
+    /// Let a call ring elsewhere.
+    CallHide(u32),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -267,10 +272,19 @@ impl Timer {
     }
 }
 
+/// Somebody is calling, as far as a notification tells. It lasts as long as that does.
+#[derive(Clone, Debug)]
+pub struct Caller {
+    pub note: os::notify::Note,
+    pub until: Instant,
+    /// Windows would ring if it were not for us.
+    pub rings: bool,
+}
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub note: os::notify::Note,
+    pub since: Instant,
     pub until: Instant,
     /// Where a click leads.
     pub to: To,
@@ -325,6 +339,7 @@ pub struct Code {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
     pub id: u64,
+    pub since: Instant,
     pub until: Instant,
     /// Its picture is still on the way there.
     pub away: bool,
@@ -336,6 +351,7 @@ pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
+    Call,
     Toast,
     Shot,
     Code,
@@ -393,6 +409,10 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
+    /// Whoever is calling, the latest at the end.
+    pub calls: Vec<Caller>,
+    /// How quiet Windows is about notifications, if that is our business.
+    pub hushed: Quiet,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
@@ -436,6 +456,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// Programs whose notifications are nowhere while Windows is quiet.
+    pub unkept: Vec<String>,
 }
 
 impl State {
@@ -481,6 +503,8 @@ impl State {
             notes: vec![],
             notes_denied: false,
             toast: None,
+            calls: vec![],
+            hushed: Quiet::default(),
             code: None,
             shot: None,
             volume_until: None,
@@ -516,6 +540,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            unkept: vec![],
         }
     }
     pub fn today(&self) -> Date {
@@ -599,13 +624,19 @@ impl State {
             own
         }
     }
+    /// Who is calling right now.
+    pub fn call(&self) -> Option<&Caller> {
+        self.calls.iter().rev().find(|c| c.until > Instant::now())
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
-        } else if shot.is_some() && shot > toast {
+        } else if self.call().is_some() {
+            Pill::Call
+        } else if shot.is_some() && self.toast.as_ref().filter(|_| toast.is_some()).is_none_or(|t| self.shot.is_some_and(|s| s.since > t.since)) {
             // Of these two whichever came last.
             Pill::Shot
         } else if toast.is_some() {

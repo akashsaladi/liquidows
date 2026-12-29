@@ -4,7 +4,7 @@ use crate::ui::*;
 use liquidows_compose::painter::Shared;
 use liquidows_compose::Align;
 use liquidows_core::agents::Phase;
-use liquidows_core::color::{Color, Palette};
+use liquidows_core::color::{rgb, Color, Palette};
 use liquidows_core::config::{Ai, Count, Detail, DiskShows, Island};
 use liquidows_core::date::{countdown, minutes, Date};
 use liquidows_core::feeds::Sky;
@@ -19,6 +19,11 @@ const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
+/// More than that does not fit, and no call needs them.
+const CALL_BUTTONS: usize = 3;
+/// Taking a call and turning it down have the same colours in every theme.
+const TAKE: Color = rgb(0x30D158);
+const TURN_DOWN: Color = rgb(0xFF453A);
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
@@ -94,7 +99,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 
 /// In an upright bar everything stands, but for a pill with something to say: that lies down, over the screen, until it is said.
 fn upright(st: &State, i: Island) -> bool {
-    st.cfg.bar.edge.upright() && !(i == Island::Pill && matches!(st.pill(), Pill::Volume | Pill::Toast | Pill::Shot | Pill::Code))
+    st.cfg.bar.edge.upright() && !(i == Island::Pill && matches!(st.pill(), Pill::Volume | Pill::Call | Pill::Toast | Pill::Shot | Pill::Code))
 }
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let up = upright(st, i);
@@ -113,7 +118,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast => 62.0,
+        Pill::Call | Pill::Toast => 62.0,
         _ => PILL_H,
     }
 }
@@ -174,6 +179,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Update => Act::Open(What::Update),
                     },
                 )
+            }
+            Pill::Call => {
+                let n = &st.call()?.note;
+                (format!("{}: {}. {}", n.app, n.title, n.body), Act::NoteOpen(n.id))
             }
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
@@ -809,6 +818,41 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
             });
             f.gap(12.0);
+        }
+        Pill::Call => {
+            let Some(Caller { note: n, .. }) = st.call() else { return };
+            f.gap(16.0);
+            f.add(36.0, |ui, r| ui.sender(n, r.center(36.0, 36.0)));
+            f.gap(13.0);
+            let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " · ") };
+            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(110.0, 220.0).ceil() + 2.0;
+            f.add(w, |ui, r| {
+                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+                ui.text(&body, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+            });
+            // In the order and the words of the program that asks.
+            for (i, b) in n.buttons.iter().enumerate().take(CALL_BUTTONS) {
+                f.gap(if i == 0 { 14.0 } else { 8.0 });
+                let w = (f.sh.measure(&b.label, 13.0, 600, None).0 + 50.0).clamp(84.0, 150.0).ceil();
+                f.add(w, |ui, r| {
+                    let r = r.center(w, 36.0);
+                    let (glyph, fill) = match b.yes {
+                        Some(true) => (Some(g::PHONE), Some(TAKE)),
+                        Some(false) => (Some(g::HANG_UP), Some(TURN_DOWN)),
+                        None => (None, None),
+                    };
+                    match fill {
+                        Some(col) => ui.answer(r, glyph, &b.label, col, Act::NoteButton(n.id, i)),
+                        None => _ = ui.button(r, glyph, &b.label, Kind::Normal, Act::NoteButton(n.id, i)),
+                    }
+                });
+            }
+            // Without a no there is at least a way to have peace.
+            if !n.buttons.iter().any(|b| b.yes == Some(false)) {
+                f.gap(8.0);
+                f.add(30.0, |ui, r| _ = ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::CallHide(n.id)));
+            }
+            f.gap(13.0);
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };

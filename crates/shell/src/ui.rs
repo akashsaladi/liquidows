@@ -26,6 +26,8 @@ pub mod g {
     pub const PAUSE: char = '\u{F8AE}';
     pub const NEXT: char = '\u{F8AD}';
     pub const PREV: char = '\u{F8AC}';
+    pub const PHONE: char = '\u{E717}';
+    pub const HANG_UP: char = '\u{E778}';
     pub const BELL: char = '\u{EA8F}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
@@ -273,6 +275,20 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
         }
         self.spot(r, label, q, act)
+    }
+    /// Yes or no, in the colours every phone has for it: a drop of clear glass, with the colour gathering at its lower edge like light.
+    pub fn answer(&mut self, r: Rect, glyph: Option<char>, label: &str, fill: Color, act: Act) {
+        let q = r.h / 2.0;
+        self.p.fill_gradient(r, q, &[(0.0, fill.alpha(0.16)), (0.5, fill.alpha(0.30)), (1.0, fill.alpha(0.66))], false);
+        self.p.lens(r, q);
+        let w = self.p.measure(label, 13.0, 600) + 22.0;
+        let mut row = r.center(w.min(r.w - 14.0), r.h);
+        if let Some(gl) = glyph {
+            self.p.icon(gl, row.cut_left(16.0), 14.0, Color::WHITE);
+            row.cut_left(6.0);
+        }
+        self.text(label, row, 13.0, 600, Color::WHITE);
+        self.spot(r, label, q, act);
     }
     /// The whole row is interactive. Padding positions only the switch itself.
     pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) {

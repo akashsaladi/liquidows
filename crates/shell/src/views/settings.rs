@@ -360,6 +360,12 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Sound"), tr("A drop of water when the pill comes out"), cfg.alerts.sound, |c| c.alerts.sound ^= true);
+            if cfg.alerts.in_pill {
+                l.toggle(tr("Keep Windows quiet"), tr("It shows no banners of its own and makes no sound for them while Liquidows runs"), cfg.alerts.hush, |c| c.alerts.hush ^= true);
+                if cfg.alerts.hush {
+                    l.toggle(tr("Calls only in the pill"), tr("Otherwise Windows shows them too, and rings"), cfg.alerts.calls, |c| c.alerts.calls ^= true);
+                }
+            }
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
@@ -377,7 +383,12 @@ fn rows(l: &mut List, p: Page) {
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            for id in st.unkept.iter().filter(|_| cfg.hushes().is_some()) {
+                l.button(&st.app_name(id), tr("Its notifications are shown nowhere now, as Windows does not keep them"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            }
+            if cfg.hushes().is_none() || st.notes_denied || liquidows_platform::banners::refused() {
+                l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            }
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
