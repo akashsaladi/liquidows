@@ -91,6 +91,7 @@ fn encode(s: Slot, p: Place) -> usize {
     surface_no(s) << 20 | body << 19 | (n & 0x3ffff)
 }
 pub fn decode(id: usize) -> Option<(Slot, Place)> {
+    let id = id & 0xffff_ffff;
     let slot = match id >> 20 {
         1 => Slot::Menu,
         2 => Slot::Sheet,
@@ -99,6 +100,18 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
     };
     let n = id & 0x3ffff;
     Some((slot, if id >> 19 & 1 == 1 { Place::Body(n) } else { Place::Chrome(n) }))
+}
+
+/// Quitting the wrong program is worse than anything else a place can do, so there the program is part of the number. If another one has
+/// taken the place, whoever still holds the old number finds nothing.
+fn key(act: &Act) -> usize {
+    match act {
+        Act::Leave(window) => (*window as u32 as usize) << 32,
+        _ => 0,
+    }
+}
+pub fn is_same(id: usize, act: &Act) -> bool {
+    id >> 32 << 32 == key(act)
 }
 
 /// Copy what is shown now.
@@ -118,7 +131,7 @@ pub fn publish(a: &App) {
                     Act::Field(x) => Some(x),
                     _ => None,
                 };
-                let id = encode(slot, p);
+                let id = encode(slot, p) | key(&spot.act);
                 if field.is_some() && field == a.st.field {
                     out.focus = id;
                 }
@@ -137,7 +150,7 @@ pub fn publish(a: &App) {
             }
         }
         if let Some((_, slot, p)) = a.focus.filter(|f| f.0 == s.input) {
-            out.focus = encode(slot, p);
+            out.focus = encode(slot, p) | s.spot(slot, p).map_or(0, |(s, _)| key(&s.act));
         }
         (s.input, Rc::new(out))
     });
@@ -173,10 +186,10 @@ fn listening() -> bool {
 }
 /// The keyboard is somewhere else now.
 pub fn focused(a: &App) {
-    let Some((win, slot, p)) = a.focus else { return };
+    let Some((win, ..)) = a.focus else { return };
     if listening() {
         publish(a);
-        let it: IRawElementProviderSimple = Item { win, id: encode(slot, p) }.into();
+        let it: IRawElementProviderSimple = Item { win, id: snap(win).focus }.into();
         unsafe {
             let _ = UiaRaiseAutomationEvent(&it, UIA_AutomationFocusChangedEventId);
         }
@@ -367,8 +380,8 @@ impl IRawElementProviderFragment_Impl for Item_Impl {
     }
     fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
         unsafe {
-            let a = SafeArrayCreateVector(VT_I4, 0, 2);
-            for (i, v) in [UiaAppendRuntimeId as i32, self.id as i32].iter().enumerate() {
+            let a = SafeArrayCreateVector(VT_I4, 0, 3);
+            for (i, v) in [UiaAppendRuntimeId as i32, self.id as i32, (self.id >> 32) as i32].iter().enumerate() {
                 SafeArrayPutElement(a, &(i as i32), v as *const i32 as _)?;
             }
             Ok(a)
@@ -467,5 +480,9 @@ mod tests {
             }
         }
         assert_eq!(decode(0), None);
+        let (row, a, b) = (encode(Slot::Sheet, Place::Body(4)), Act::Leave(-256), Act::Leave(0x30042));
+        assert_eq!(decode(row | key(&a)), Some((Slot::Sheet, Place::Body(4))));
+        assert!(is_same(row | key(&a), &a) && !is_same(row | key(&a), &b), "another program in the same place");
+        assert!(is_same(row, &Act::None) && !is_same(row, &a));
     }
 }

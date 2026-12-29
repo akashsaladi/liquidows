@@ -223,6 +223,8 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// Quit the program whose icon belongs to this window.
+    Leave(isize),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -238,6 +240,20 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+}
+
+/// How it went with a program that was told to quit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leaving {
+    /// On its way out.
+    Asked,
+    /// It did not go. For a minute the next click does not ask again but ends it.
+    Stayed(Instant),
+}
+impl Leaving {
+    pub fn ends(self) -> bool {
+        matches!(self, Leaving::Stayed(t) if t.elapsed() < Duration::from_secs(60))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -419,6 +435,8 @@ pub struct State {
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
+    /// Programs that were told to quit, by process.
+    pub leaving: HashMap<u32, Leaving>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -509,6 +527,7 @@ impl State {
             shot: None,
             volume_until: None,
             tray: vec![],
+            leaving: Default::default(),
             weather: None,
             towns: vec![],
             events: vec![],

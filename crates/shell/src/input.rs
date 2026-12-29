@@ -372,6 +372,10 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // The row that has just come under the pointer is not the one that was meant.
+        if matches!(spot.act, Act::Leave(_)) && self.tray_moved.is_some_and(|t| t.elapsed() < Duration::from_millis(700)) {
+            return;
+        }
         if button == Button::Left && matches!(spot.act, Act::Control) {
             self.peek_control(n);
         }
@@ -1279,6 +1283,9 @@ impl App {
         let Some((slot, place)) = crate::uia::decode(id) else { return };
         let Some(n) = self.index(h) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+        if !crate::uia::is_same(id, &s.act) {
+            return;
+        }
         match (what, &s.act) {
             (Ask::Focus, _) => self.focus_on(n, slot, place),
             (Ask::Value(v), Act::Slide(x)) => {

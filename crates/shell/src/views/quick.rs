@@ -5,11 +5,13 @@ use crate::ui::*;
 use liquidows_core::color::Color;
 use liquidows_core::i18n::tr;
 use liquidows_core::{rect, Rect};
-use liquidows_platform::power::Mode;
+use liquidows_platform::{self as os, power::Mode};
 use std::rc::Rc;
 
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
+/// The round button that quits a program.
+const QUIT: f32 = 28.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -18,7 +20,8 @@ fn tray(st: &State) -> Vec<usize> {
 fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() {
-        tr("App in the background").to_string()
+        let name = os::util::process_path(os::tray::owner_pid(&st.tray[i])).and_then(|exe| st.names.get(&exe).cloned());
+        name.unwrap_or_else(|| tr("App in the background").to_string())
     } else {
         tip.replace(['\r', '\n'], " ")
     }
@@ -55,8 +58,10 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             if n == 0 {
                 ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
             } else {
-                // What the switches are for.
-                ui.right(tr("Show on the bar"), a.cut_top(24.0).inset(8.0, 0.0), 11.5, 400, ui.c.dim);
+                // What the switches are for. They stand left of the buttons to quit.
+                let mut top = a.cut_top(24.0);
+                top.cut_right(12.0 + QUIT + 10.0);
+                ui.right(tr("Show on the bar"), top, 11.5, 400, ui.c.dim);
                 ui.out.body = Some((a, n as f32 * 46.0));
             }
         }
@@ -196,13 +201,31 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
                 ui.glass(r, r.h / 2.0, c.card);
-                ui.spot(r, &label, r.h / 2.0, Act::Tray(i)).alt = Act::TrayMenu(i);
+                let leaving = st.leaving.get(&os::tray::owner_pid(&st.tray[i]));
+                let going = leaving == Some(&Leaving::Asked);
+                // One that is on its way out is not called back by a second click.
+                let (act, alt) = if going { (Act::None, Act::None) } else { (Act::Tray(i), Act::TrayMenu(i)) };
+                ui.spot(r, &label, r.h / 2.0, act).alt = alt;
                 let mut row = r.inset(12.0, 0.0);
-                ui.toggle(rect(row.right() - 46.0, r.y, 46.0, r.h), 0.0, 12.0, on, &format!("{}: {label}", tr("Show on the bar")), toggle_pin(key));
+                let end = row.cut_right(QUIT).center(QUIT, QUIT);
+                if going {
+                    ui.spot(end, &label, QUIT / 2.0, Act::None).glow = None;
+                } else if st.tray[i].quits() {
+                    let (what, col) = match leaving.filter(|l| l.ends()) {
+                        Some(_) => (format!("{}: {label}", tr("End task")), c.bad),
+                        None => (tr("Quit {}").replace("{}", &label), c.text),
+                    };
+                    ui.glass(end, QUIT / 2.0, c.track);
+                    ui.p.icon(g::CLOSE, end, 11.0, col);
+                    ui.spot(end, &what, QUIT / 2.0, Act::Leave(st.tray[i].hwnd)).tip = Some(what.clone());
+                }
+                row.cut_right(10.0);
+                let switch = row.cut_right(46.0);
+                ui.toggle(switch, 0.0, 12.0, on, &format!("{}: {label}", tr("Show on the bar")), toggle_pin(key));
                 ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
                 row.cut_left(10.0);
-                row.cut_right(54.0);
-                ui.text(&label, row, 13.0, 500, c.text);
+                row.cut_right(8.0);
+                ui.text(&label, row, 13.0, 500, if going { c.faint } else { c.text });
             }
         }
         Quick::Wifi => {

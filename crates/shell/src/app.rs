@@ -24,7 +24,7 @@ use liquidows_core::usage::{self, Turn};
 use liquidows_core::{rect, Rect};
 use liquidows_motion::{Motion, Speed, Style};
 use liquidows_platform as os;
-use liquidows_platform::{audio, banners, keys, media, net, notify, power, taskbar, tray, util, wins};
+use liquidows_platform::{audio, banners, keys, leave, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -103,6 +103,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// A program that did not want to quit may be asked again.
+    Leaving,
 }
 
 struct TrayMenu {
@@ -248,6 +250,8 @@ pub struct App {
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
+    /// When the rows in the list of tray icons changed places.
+    pub tray_moved: Option<Instant>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
@@ -382,6 +386,7 @@ impl App {
             plopped: None,
             failed: 0,
             tray_click: None,
+            tray_moved: None,
             starting: vec![],
             switch_all: vec![],
             pasting: None,
@@ -799,6 +804,10 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Leaving => {
+                self.st.leaving.retain(|_, l| *l == Leaving::Asked || l.ends());
+                self.dirty |= topic::TRAY;
+            }
         }
     }
 
@@ -1074,6 +1083,7 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Hushed(h) => self.st.hushed = h,
             Msg::Tray(e) => self.tray(e),
+            Msg::Left(pid, name, how) => self.left(pid, &name, how),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -1176,7 +1186,7 @@ impl App {
             }
             Msg::Name(exe, name) => {
                 st.names.insert(exe, name);
-                self.dirty |= topic::APPS | topic::STATS;
+                self.dirty |= topic::APPS | topic::STATS | topic::TRAY;
             }
             Msg::Recent(v) => {
                 st.recent = v;
@@ -2259,6 +2269,59 @@ impl App {
         }
     }
 
+    /// Quit the program an icon belongs to. One that was asked and stayed is ended.
+    pub fn send_off(&mut self, window: isize) {
+        let pid = wins::pid(util::hwnd(window));
+        let now = match self.st.leaving.get(&pid) {
+            Some(Leaving::Asked) => return,
+            // The second click of a double click is not a second thought.
+            Some(Leaving::Stayed(t)) if t.elapsed() < Duration::from_secs(1) => return,
+            Some(l) => l.ends(),
+            None => false,
+        };
+        if pid == 0 || self.run.hands_off {
+            return;
+        }
+        self.st.leaving.insert(pid, Leaving::Asked);
+        self.dirty |= topic::TRAY;
+        let exe = util::process_path(pid).unwrap_or_default();
+        let known = self.st.apps.iter().find(|a| !exe.is_empty() && a.target.eq_ignore_ascii_case(&exe)).map(|a| a.name.clone());
+        let link = self.link.clone();
+        util::thread("leave", move || {
+            let name = known.unwrap_or_else(|| wins::describe(&exe));
+            let how = leave::quit(pid, now);
+            if how == leave::Left::Gone {
+                // Its icon first, so that its row is not there for a moment as if nothing had happened.
+                tray::tidy();
+            }
+            link.send(Msg::Left(pid, name, how));
+        });
+    }
+    fn left(&mut self, pid: u32, name: &str, how: leave::Left) {
+        self.st.leaving.remove(&pid);
+        self.dirty |= topic::TRAY;
+        let still = tr("{} is still open").replace("{}", name);
+        match how {
+            leave::Left::Gone => {
+                if self.st.toast.as_ref().is_some_and(|t| t.note.id == 0 && t.note.app == liquidows_core::APP && t.note.title == still) {
+                    self.st.toast = None;
+                    self.dirty |= topic::NOTES;
+                }
+            }
+            leave::Left::Stays(window) => {
+                self.st.leaving.insert(pid, Leaving::Stayed(Instant::now()));
+                self.later(Tick::Leaving, 60_500);
+                // What it asks is to be seen, unless somebody has turned to other things by now.
+                if let Some(w) = window.filter(|_| self.tray_in_panel()) {
+                    self.close(false);
+                    wins::activate(w);
+                }
+                self.say(&still, tr("Press ✕ again to end it"));
+            }
+            leave::Left::Denied => self.say(tr("Windows did not allow it"), name),
+        }
+    }
+
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
@@ -2269,6 +2332,23 @@ impl App {
                     icons.insert(format!("tray:{i}"), b);
                 }
                 drop(icons);
+                self.st.leaving.retain(|pid, _| v.iter().any(|i| tray::owner_pid(i) == *pid));
+                let rows = |v: &[tray::Icon]| v.iter().filter(|i| i.available()).map(|i| (i.hwnd, i.uid)).collect::<Vec<_>>();
+                let (old, new) = (rows(&self.st.tray), rows(&v));
+                if old != new {
+                    self.tray_moved = Some(Instant::now());
+                    // The keyboard is kept by place, and that is another program now. One more at the end moves nobody.
+                    if !new.starts_with(&old) && self.tray_in_panel() {
+                        self.show_focus(None);
+                    }
+                }
+                for i in v.iter().filter(|i| i.available() && i.tip.is_empty()) {
+                    // One that does not say what it is goes by the name of its program.
+                    if let Some(exe) = util::process_path(tray::owner_pid(i)).filter(|exe| !self.st.names.contains_key(exe)) {
+                        self.st.names.insert(exe.clone(), util::file_stem(&exe));
+                        jobs::describe(&self.link, exe);
+                    }
+                }
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
             }

@@ -41,6 +41,8 @@ pub enum Msg {
     /// How quiet Windows is now.
     Hushed(liquidows_core::banners::Quiet),
     Tray(os::tray::Event),
+    /// The process and the name of a program that was told to quit, and whether it did.
+    Left(u32, String, os::leave::Left),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
