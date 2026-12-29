@@ -287,6 +287,9 @@ A click has to go to the program that sent it. `launch` in the original text say
 `platform/activate.rs` hands it back the way Windows does: to the class the program has registered for that, in the registry, its package or its shortcut. Store apps
 without one are started with it. If neither works the program is brought to the front. `examples/sender.rs` shows a notification and says what came back.
 
+The drop that is heard with the pill is worked out in `core/plop.rs` each time, in some 30 ms on a thread of its own, and forgotten when it has been played. It is a sum of bubbles: each is a
+tone that climbs and fades. It is silent whenever the pill has nothing to show: do not disturb, focus, games and full screen.
+
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and
 the time of that file and its write-ahead log: asking Windows for the list takes several calls into another process for every notification in it, which with

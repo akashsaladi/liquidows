@@ -17,7 +17,7 @@ light up from the point of the click, islands rise to meet the pointer. There is
 three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. A click on a notification opens what it is about, such as the chat, and it stays while you point at it. Click it and it becomes the home panel:
+notification, a volume change, a microphone or camera in use, a login code to copy. A click on a notification opens what it is about, such as the chat, and it stays while you point at it. A drop of water is heard with it, as loud as *System sounds* in the volume mixer of Windows; the switch is under *Settings → Notifications*. Click it and it becomes the home panel:
 
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;

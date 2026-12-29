@@ -2,6 +2,12 @@
 
 What is under a version here becomes the text of its release, and what the program shows before it updates.
 
+## 0.8.0
+
+### New
+
+- A drop of water is heard when the pill comes out with a notification, a login code, an agent that waits or a timer that is over. It can be switched off under *Settings → Notifications*.
+
 ## 0.7.0
 
 ### New
