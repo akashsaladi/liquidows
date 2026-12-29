@@ -6,6 +6,8 @@ use crate::jelly::Bob;
 pub const MELT: f32 = 24.0;
 /// How far the pill is open when there is room for its words.
 const WORDS: f32 = 0.80;
+/// What lies next to its ends, such as a button, keeps this far from them.
+const ENDS: f32 = 12.0;
 /// Half of the drop that hangs from the edge, before it opens.
 const DROP: f32 = 20.0;
 /// Half of what holds it there.
@@ -90,7 +92,8 @@ impl Pour {
     }
     /// The words may be seen.
     pub fn open(&self) -> bool {
-        !self.back && self.wide.x > WORDS
+        // The wider the pill gets, the more of it is still missing.
+        !self.back && self.wide.x > WORDS && self.to.hw - self.look()[0].hw < ENDS
     }
     pub fn done(&self) -> bool {
         if self.back {
@@ -155,6 +158,18 @@ mod tests {
             assert!(!p.open() || h.hw < HOLD, "no words on a drop");
         });
         assert!(hung && let_go);
+    }
+    #[test]
+    fn its_words_stay_within_it() {
+        for hw in [60.0, 140.0, 202.0, 300.0] {
+            let to = Blob { hw, ..PILL };
+            let (mut p, mut opened) = (Pour::new(to, false), false);
+            run(&mut p, |p| {
+                opened |= p.open();
+                assert!(!opened || p.look()[0].hw > hw - ENDS, "{hw}: {:?}", p.look()[0]);
+            });
+            assert!(opened);
+        }
     }
     #[test]
     fn it_goes_back_into_the_edge() {
