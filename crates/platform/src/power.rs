@@ -33,6 +33,21 @@ pub fn battery() -> Option<Battery> {
     })
 }
 
+/// Is somebody asked to sign in? Windows tells whenever that changes, but not if it falls asleep in the same second.
+pub fn locked() -> bool {
+    use windows::Win32::System::RemoteDesktop::*;
+    let (mut p, mut n) = (PWSTR::null(), 0);
+    unsafe {
+        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut p, &mut n).is_err() || p.is_null() {
+            return false;
+        }
+        let v = &*(p.0 as *const WTSINFOEXW);
+        let on = n as usize >= size_of::<WTSINFOEXW>() && v.Level == 1 && v.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+        WTSFreeMemory(p.0 as _);
+        on
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Efficiency,
