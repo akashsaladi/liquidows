@@ -27,9 +27,9 @@ notification, a volume change, a microphone or camera in use, a login code to co
 disturb being switched on. What you let through in *Windows Settings → Notifications → Set priority notifications* is still shown by Windows. In a film or
 a game it is as Windows has it. The switch is *Keep Windows quiet* under *Settings → Notifications*.
 
-**Calls** come out of the pill with the buttons their program sends along, such as Accept and Decline, if it sends them as a notification. WhatsApp opens a window
-of its own instead, which the pill does not know yet. Windows shows the call too and rings, until you
-switch on *Calls only in the pill*; then the pill rings. On a locked screen and in a game Windows always shows them, because nobody can press the pill there.
+**Calls** come out of the pill with buttons to accept and to decline them. It knows the calls of programs that send a notification with buttons, and those of
+WhatsApp, which opens a window of its own. Windows or WhatsApp show the call too, until you switch on *Calls only in the pill*. Then their part is not seen while it
+rings, and the window of WhatsApp appears when you accept. A click on the pill beside the buttons shows it at once. On a locked screen and in a game Windows always shows them, because nobody can press the pill there.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.

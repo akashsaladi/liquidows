@@ -329,6 +329,16 @@ memory of a service, so it is never written to the disk, ends with the session, 
 A call is a notification with the scenario `incomingCall`. Its buttons are in the original text, and pressing one hands its words back to the program the way a click
 does (`core/toast.rs`, `platform/activate.rs`). The pill keeps it until the program takes the notification away.
 
+WhatsApp sends no notification for a call. It opens a window, and only if that fails it asks Windows. `platform/calls.rs` hears of every window such a program shows. If
+it lies above all others, as a call does, a thread of its own reads what is in it by UI Automation, as a screen reader would, and looks again every 400 ms until it no
+longer rings. The other windows of WhatsApp are web pages and never read: that would make them work for blind users from then on, which takes a lot of memory.
+`core/calls.rs` tells the parts apart by the names they have inside the program, not by the words on them. A button is pressed by UI Automation too. If nothing comes of
+it within four seconds the window comes to the front.
+
+With *Calls only in the pill* the window is made clear as air while the pill shows the call: transparent, and clicks go through it. It is neither moved nor closed,
+because the program might remember the one and take the other for an answer. Each such window is marked, so that whoever puts the taskbar back finds it and makes it
+visible again.
+
 ### The drop that is heard
 
 The drop that is heard with the pill is worked out in `core/plop.rs` each time, in some 30 ms on a thread of its own, and forgotten when it has been played. It is a sum of bubbles: each is a
