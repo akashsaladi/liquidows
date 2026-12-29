@@ -336,6 +336,7 @@ Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”,
 Do not disturb = 請勿打擾
 New ones wait quietly in the home panel = 新通知會靜靜留在首頁
 Show in the pill = 在膠囊列中顯示
+A drop of water when the pill comes out = 膠囊列出現時播放水滴聲
 For how long = 顯示多久
 Offer login codes = 提供登入驗證碼
 A code from a message is one click from the clipboard = 按一下即可複製訊息中的驗證碼

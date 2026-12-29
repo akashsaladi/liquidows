@@ -213,6 +213,8 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
+    /// When the drop was last heard.
+    plopped: Option<Instant>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
@@ -335,6 +337,7 @@ impl App {
             listening: None,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
+            plopped: None,
             failed: 0,
             tray_click: None,
             starting: vec![],
@@ -1956,13 +1959,30 @@ impl App {
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.dirty |= topic::PILL;
+                if !self.quiet() {
+                    self.plop();
+                }
                 return;
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
+            self.plop();
             self.st.toast = Some(Toast { note: n, until: Instant::now() + COMES + secs, to: To::Sender });
             self.dirty |= topic::NOTES;
         }
+    }
+    /// Let a drop be heard, for what comes by itself and can be seen. Says whether it may be.
+    fn plop(&mut self) -> bool {
+        let seen = self.visible && !self.game && self.screens.iter().any(|s| !self.covered.contains(&s.m.id));
+        if !self.st.cfg.alerts.sound || !seen || self.run.hands_off {
+            return false;
+        }
+        // One for all when several arrive together.
+        if self.plopped.is_none_or(|t| t.elapsed() > Duration::from_millis(1500)) {
+            self.plopped = Some(Instant::now());
+            os::plop::play();
+        }
+        true
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
@@ -2101,6 +2121,7 @@ impl App {
         }
         let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.say(&a.title, &body);
+        self.plop();
         if let Some(t) = &mut self.st.toast {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
         }
@@ -2190,8 +2211,8 @@ impl App {
 
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
-        unsafe {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+        if !self.plop() {
+            unsafe { _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         }
         let len = liquidows_core::i18n::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
