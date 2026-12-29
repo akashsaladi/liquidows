@@ -78,6 +78,87 @@ pub fn launch(xml: &str) -> Option<String> {
     let own = tag.starts_with(char::is_whitespace) && !attr(tag, "activationType").is_some_and(|t| t.eq_ignore_ascii_case("protocol"));
     attr(tag, "launch").filter(|l| own && !l.is_empty())
 }
+/// What sort of notification it is, as far as it matters for who shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Plain,
+    /// Somebody is calling.
+    Call,
+    /// Somebody has called, on a phone.
+    Missed,
+    /// A text message on a phone.
+    Text,
+    Reminder,
+    /// An alarm clock, and everything else Windows never keeps to itself.
+    Alarm,
+}
+/// `urgent` says whether the sender may be urgent; not all that say so may. `tag` is what the program calls it.
+pub fn kind(xml: &str, tag: &str, urgent: impl FnOnce() -> bool) -> Kind {
+    let tag_of = || {
+        let rest = &xml[xml.find("<toast")? + 6..];
+        Some(&rest[..end_of_tag(rest)?])
+    };
+    let head = tag_of().unwrap_or_default();
+    // There are two ways to say that.
+    let hurry = attr(head, "isUrgent").is_some_and(|u| u.eq_ignore_ascii_case("true"));
+    match attr(head, "scenario").unwrap_or_default().to_ascii_lowercase().as_str() {
+        "alarm" | "systemdialog" => Kind::Alarm,
+        s if (s == "urgent" || hurry) && urgent() => Kind::Alarm,
+        "incomingcall" => Kind::Call,
+        "reminder" => Kind::Reminder,
+        _ if tag.contains("XDeviceIncomingCall") => Kind::Call,
+        _ if tag.contains("XDeviceMissedCall") => Kind::Missed,
+        _ if tag.contains("XDeviceIncomingSMS") => Kind::Text,
+        _ => Kind::Plain,
+    }
+}
+
+/// A button of a notification.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    /// In the words of its program.
+    pub label: String,
+    /// What the program wants to hear when it is pressed, or an address if it is a `link`.
+    pub says: String,
+    pub link: bool,
+    /// Yes or no, if the program tells: to take a call, or to turn it down.
+    pub yes: Option<bool>,
+}
+/// Those that can be pressed for the user. Not the ones of its menu, nor those Windows itself has an answer to.
+pub fn buttons(xml: &str) -> Vec<Button> {
+    let mut out = vec![];
+    let mut rest = xml.find("<actions").map_or("", |i| &xml[i + 8..]);
+    while let Some(i) = rest.find("<action") {
+        rest = &rest[i + 7..];
+        let Some(end) = end_of_tag(rest) else { break };
+        let (tag, after) = (&rest[..end], &rest[end..]);
+        rest = after;
+        if !tag.starts_with(char::is_whitespace) || attr(tag, "placement").is_some_and(|p| p.eq_ignore_ascii_case("contextMenu")) {
+            continue;
+        }
+        let how = attr(tag, "activationType").unwrap_or_default().to_ascii_lowercase();
+        let link = how == "protocol";
+        let says = attr(tag, "arguments").unwrap_or_default();
+        let label = [attr(tag, "content"), attr(tag, "hint-toolTip")].into_iter().flatten().map(|l| l.trim().to_string()).find(|l| !l.is_empty());
+        // One that belongs to a field to write in needs what is written there.
+        let (Some(label), false) = (label, how == "system" || says.is_empty() || link && !is_link(&says) || attr(tag, "hint-inputId").is_some()) else { continue };
+        let yes = match attr(tag, "hint-buttonStyle").unwrap_or_default().to_ascii_lowercase().as_str() {
+            "success" => Some(true),
+            "critical" => Some(false),
+            _ => answer(&label).or_else(|| answer(&says)),
+        };
+        out.push(Button { label, says, link, yes });
+    }
+    out
+}
+/// Whether words mean that a call is taken or turned down, if they are clear about it. What a program writes for itself is mostly in English.
+fn answer(words: &str) -> Option<bool> {
+    let words = words.to_lowercase();
+    let has = |all: &[&str]| all.iter().any(|w| words.contains(w));
+    let (yes, no) = (has(&["accept", "join"]) || words == "answer", has(&["decline", "reject", "ignore", "dismiss", "hangup", "hang up", "deny"]));
+    (yes != no).then_some(yes)
+}
 /// Who takes the clicks on the notifications of an app, from the manifest of its package.
 pub fn activator<'a>(manifest: &'a str, app: &str) -> Option<&'a str> {
     let mut rest = manifest;
@@ -217,6 +298,38 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn tells_a_call_from_a_message() {
+        let of = |xml: &str| kind(xml, "", || true);
+        assert_eq!(of(r#"<toast launch="scenario=alarm"><visual/></toast>"#), Kind::Plain);
+        assert_eq!(of("<?xml version='1.0'?><toast scenario='incomingCall'><visual/></toast>"), Kind::Call);
+        assert_eq!((of(r#"<toast scenario="reminder"/>"#), of(r#"<toast scenario="Alarm">"#)), (Kind::Reminder, Kind::Alarm));
+        assert_eq!((of(r#"<toast scenario="urgent"/>"#), kind(r#"<toast scenario="urgent"/>"#, "", || false)), (Kind::Alarm, Kind::Plain));
+        assert_eq!((kind("<toast/>", "XDeviceIncomingCall-1", || true), kind("<toast/>", "XDeviceIncomingSMS", || true)), (Kind::Call, Kind::Text));
+        assert_eq!((of(r#"<toast isUrgent="True"/>"#), of(r#"<toast isUrgent="false"/>"#)), (Kind::Alarm, Kind::Plain));
+        assert_eq!((of(""), of("<toast"), of("<toast scenario=")), (Kind::Plain, Kind::Plain, Kind::Plain));
+    }
+    #[test]
+    fn finds_the_buttons_of_a_call() {
+        let b = |label: &str, says: &str, link, yes| Button { label: label.into(), says: says.into(), link, yes };
+        let xml = r#"<toast scenario="incomingCall" useButtonStyle="true"><visual/><actions>
+            <action content="Afwijzen" arguments="id=1&amp;a=x" hint-buttonStyle="Critical" activationType="foreground"/>
+            <action content="" hint-toolTip="Opnemen > nu" arguments="id=1&amp;a=y" hint-buttonStyle="Success"/></actions></toast>"#;
+        assert_eq!(buttons(xml), [b("Afwijzen", "id=1&a=x", false, Some(false)), b("Opnemen > nu", "id=1&a=y", false, Some(true))]);
+        // Without colours the words tell, first those on the button. When they do not agree with themselves, it has none.
+        let xml = r#"<actions><action content="Nein" arguments="action=reject_call"/><action content="Answer" arguments="7"/><action content="Later" arguments="8"/></actions>"#;
+        assert_eq!(buttons(xml).iter().map(|b| b.yes).collect::<Vec<_>>(), [Some(false), Some(true), None]);
+        let xml =
+            r#"<actions><action content="Accept" arguments="accept=1&amp;dismiss=1"/><action content="Ja" arguments="accept=1&amp;dismiss=1"/><action content="Nee" arguments="answer=no"/></actions>"#;
+        assert_eq!(buttons(xml).iter().map(|b| b.yes).collect::<Vec<_>>(), [Some(true), None, None]);
+        let xml = r#"<actions><input id="t" type="text"/><action content="Send" arguments="s" hint-inputId="t"/><action content="Mute" arguments="m" placement="contextMenu"/>
+            <action content="Snooze" arguments="snooze" activationType="system"/><action content="Run" arguments="C:\a.exe" activationType="protocol"/>
+            <action content="Open" arguments="https://example.com/" activationType="protocol"/><action content="" arguments="x"/><action content="None"/></actions>"#;
+        assert_eq!(buttons(xml), [b("Open", "https://example.com/", true, None)]);
+        for x in ["", "<actions", "<actions><action", "<actions><action content=\"ą", "<action content='a' arguments='b'/>"] {
+            assert_eq!(buttons(x), [], "{x}");
         }
     }
     #[test]

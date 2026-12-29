@@ -1,4 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
+use crate::banners::Hush;
 use crate::color::Color;
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
@@ -334,6 +335,10 @@ pub struct Alerts {
     pub in_pill: bool,
     /// A drop of water is heard when the pill comes out with something.
     pub sound: bool,
+    /// Windows keeps its own banners and their sounds to itself meanwhile.
+    pub hush: bool,
+    /// Calls too, so that they are only in the pill.
+    pub calls: bool,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -463,7 +468,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, sound: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, sound: true, hush: true, calls: false, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -529,6 +534,10 @@ impl Config {
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
+    }
+    /// What Windows is to keep to itself, as the pill shows it.
+    pub fn hushes(&self) -> Option<Hush> {
+        (self.alerts.hush && self.alerts.in_pill).then_some(if self.alerts.calls { Hush::All } else { Hush::Most })
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
