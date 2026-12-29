@@ -295,6 +295,8 @@ pub struct Caller {
     pub until: Instant,
     /// Windows would ring if it were not for us.
     pub rings: bool,
+    /// Where it is shown, if its program does that by itself.
+    pub window: Option<isize>,
 }
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]

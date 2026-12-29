@@ -342,6 +342,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Звонки только в капсуле
 Otherwise Windows shows them too, and rings = Иначе Windows тоже показывает их и звонит
 Its notifications are shown nowhere now, as Windows does not keep them = Её уведомления сейчас нигде не видны, так как Windows их не хранит
+Accept = Принять
+Decline = Отклонить
 For how long = Длительность показа
 Offer login codes = Предлагать коды входа
 A code from a message is one click from the clipboard = Код из сообщения можно скопировать одним нажатием

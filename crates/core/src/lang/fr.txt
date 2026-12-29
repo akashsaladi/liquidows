@@ -343,6 +343,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Appels uniquement dans la pilule
 Otherwise Windows shows them too, and rings = Sinon, Windows les affiche aussi et sonne
 Its notifications are shown nowhere now, as Windows does not keep them = Ses notifications ne s’affichent plus nulle part, car Windows ne les conserve pas
+Accept = Accepter
+Decline = Refuser
 For how long = Durée d'affichage
 Offer login codes = Proposer les codes de connexion
 A code from a message is one click from the clipboard = Copiez un code reçu en un clic dans le presse-papiers

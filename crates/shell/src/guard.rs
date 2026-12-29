@@ -1,7 +1,7 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back, and so do the banners of its notifications.
 use liquidows_platform::banners::{self, Whose};
-use liquidows_platform::{taskbar, util};
+use liquidows_platform::{calls, taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::Duration;
@@ -54,6 +54,7 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    calls::put_back();
     let mut loud = banners::restore(Whose::Of(pid));
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {

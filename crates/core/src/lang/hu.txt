@@ -343,6 +343,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Hívások csak a pirulában
 Otherwise Windows shows them too, and rings = Különben a Windows is mutatja őket, és csörög
 Its notifications are shown nowhere now, as Windows does not keep them = Az értesítései most sehol sem látszanak, mert a Windows nem őrzi meg őket
+Accept = Fogadás
+Decline = Elutasítás
 For how long = Mennyi ideig
 Offer login codes = Bejelentkezési kódok felajánlása
 A code from a message is one click from the clipboard = Egy üzenetben kapott kód egy kattintásra van a vágólaptól

@@ -283,7 +283,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         st.calls = st
                             .notes
                             .first()
-                            .map(|n| Caller { note: os::notify::Note { body: "WhatsApp".into(), kind: toast::Kind::Call, buttons, ..n.clone() }, until: soon, rings: false })
+                            .map(|n| Caller { note: os::notify::Note { body: "WhatsApp".into(), kind: toast::Kind::Call, buttons, ..n.clone() }, until: soon, rings: false, window: None })
                             .into_iter()
                             .collect();
                     }

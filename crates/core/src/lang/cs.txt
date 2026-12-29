@@ -343,6 +343,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Hovory jen v pilulce
 Otherwise Windows shows them too, and rings = Jinak je ukazují i Windows a vyzvánějí
 Its notifications are shown nowhere now, as Windows does not keep them = Její oznámení se teď neukazují nikde, protože je Windows neuchovávají
+Accept = Přijmout
+Decline = Odmítnout
 For how long = Jak dlouho
 Offer login codes = Nabízet přihlašovací kódy
 A code from a message is one click from the clipboard = Kód ze zprávy zkopírujete jedním kliknutím

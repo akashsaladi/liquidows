@@ -345,6 +345,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = 通話はピルだけに表示
 Otherwise Windows shows them too, and rings = オフの場合は Windows も表示し、着信音を鳴らします
 Its notifications are shown nowhere now, as Windows does not keep them = Windows が通知を残さないため、今はどこにも表示されません
+Accept = 応答
+Decline = 拒否
 For how long = 表示時間
 Offer login codes = ログインコードを提示する
 A code from a message is one click from the clipboard = メッセージ内のコードをワンクリックでコピーできます

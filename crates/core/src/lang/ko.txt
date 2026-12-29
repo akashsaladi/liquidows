@@ -344,6 +344,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = 전화는 캡슐에만 표시
 Otherwise Windows shows them too, and rings = 끄면 Windows도 표시하고 벨을 울립니다
 Its notifications are shown nowhere now, as Windows does not keep them = Windows가 알림을 보관하지 않아 지금은 어디에도 표시되지 않습니다
+Accept = 수락
+Decline = 거절
 For how long = 표시 시간
 Offer login codes = 로그인 코드 제안
 A code from a message is one click from the clipboard = 메시지의 코드를 한 번 클릭해 클립보드에 복사할 수 있습니다.

@@ -345,6 +345,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Aramalar yalnızca kapsülde
 Otherwise Windows shows them too, and rings = Aksi halde Windows da gösterir ve çalar
 Its notifications are shown nowhere now, as Windows does not keep them = Windows saklamadığı için bildirimleri şu anda hiçbir yerde görünmüyor
+Accept = Kabul et
+Decline = Reddet
 For how long = Gösterim süresi
 Offer login codes = Giriş kodlarını öner
 A code from a message is one click from the clipboard = Mesajdaki kodu tek tıkla panoya kopyalayabilirsiniz

@@ -213,6 +213,9 @@ impl App {
                 }
             }
             Act::NoteOpen(id) => {
+                if let Some(w) = self.st.calls.iter().find(|c| c.note.id == id).and_then(|c| c.window) {
+                    return self.tell_call(w, liquidows_platform::calls::Cmd::Show);
+                }
                 let calling = self.st.calls.iter().map(|c| &c.note).find(|n| n.id == id);
                 let call = calling.is_some();
                 let note = calling.or(self.st.notes.iter().find(|n| n.id == id)).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
@@ -255,6 +258,10 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
             Act::NoteButton(id, i) => {
+                let own = self.st.calls.iter().find(|c| c.note.id == id).and_then(|c| Some((c.window?, c.note.buttons.get(i)?.yes == Some(true))));
+                if let Some((w, yes)) = own {
+                    return self.tell_call(w, liquidows_platform::calls::Cmd::Answer(yes));
+                }
                 let Some((note, b)) = self.st.calls.iter().find(|c| c.note.id == id).and_then(|c| Some((c.note.clone(), c.note.buttons.get(i)?.clone()))) else { return };
                 self.answered.push(id);
                 self.forget(id);

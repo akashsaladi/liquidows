@@ -18,13 +18,13 @@ use liquidows_core::i18n::tr;
 use liquidows_core::release::{Memory, News, Version};
 use liquidows_core::stash::StashKind;
 use liquidows_core::store::{self, KeptTimer};
-use liquidows_core::toast::Kind;
+use liquidows_core::toast::{Button, Kind};
 use liquidows_core::tray_menu::{self, Foreground, MenuFocus};
 use liquidows_core::usage::{self, Turn};
 use liquidows_core::{rect, Rect};
 use liquidows_motion::{Motion, Speed, Style};
 use liquidows_platform as os;
-use liquidows_platform::{audio, banners, keys, leave, media, net, notify, power, taskbar, tray, util, wins};
+use liquidows_platform::{audio, banners, calls, keys, leave, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -129,6 +129,14 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+}
+
+/// A window that may be a call, and the thread that looks after it.
+pub struct Attended {
+    window: isize,
+    tell: std::sync::mpsc::Sender<calls::Cmd>,
+    /// It has been asked to make room.
+    hidden: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -236,6 +244,8 @@ pub struct App {
     pub waiting: VecDeque<notify::Note>,
     /// Calls that were answered here. Windows may still list them.
     pub answered: Vec<u32>,
+    /// Windows that may be a call, or are one.
+    pub attended: Vec<Attended>,
     /// We hear of notifications, so nobody else has to show them.
     heard: bool,
     /// What Windows was last asked to keep to itself.
@@ -380,6 +390,7 @@ impl App {
             heard: false,
             hush: None,
             answered: vec![],
+            attended: vec![],
             turns: (0, Instant::now()),
             alive: true,
             unguarded: 0,
@@ -605,6 +616,7 @@ impl App {
             self.at(Tick::Pill, t);
         }
         self.hush();
+        self.make_room();
         // Windows rings by itself for the calls it shows.
         let may = self.st.cfg.alerts.sound && !self.quiet() && !self.game && !self.run.hands_off;
         os::plop::ring(self.st.call().filter(|c| may && c.rings).map(|c| c.note.id));
@@ -865,6 +877,7 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                self.look_at_lock();
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -1082,6 +1095,8 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Hushed(h) => self.st.hushed = h,
+            Msg::Call((window, news)) => self.call_news(window, news),
+            Msg::Windows(wins::Change::Caller(h)) => self.attend(h),
             Msg::Tray(e) => self.tray(e),
             Msg::Left(pid, name, how) => self.left(pid, &name, how),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
@@ -1438,6 +1453,7 @@ impl App {
             }
         }
         self.hush();
+        self.make_room();
         self.wallpaper();
         self.look_around();
     }
@@ -1581,7 +1597,9 @@ impl App {
             self.close(!self.soft);
         }
         if let Some(p) = &self.passing {
-            if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
+            // Nobody has started a call that comes in.
+            let calls = |h| self.attended.iter().any(|a| a.window == h);
+            if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd) && !calls(w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);
             }
         }
@@ -1997,7 +2015,7 @@ impl App {
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 // Somebody has given up, or it was answered elsewhere.
                 let there = |id: u32| id == 0 || self.st.notes.iter().any(|n| n.id == id);
-                self.st.calls.retain(|c| there(c.note.id));
+                self.st.calls.retain(|c| c.window.is_some() || there(c.note.id));
                 self.waiting.retain(|n| there(n.id));
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
@@ -2086,12 +2104,80 @@ impl App {
         let rings = self.st.hushed.owes(Kind::Call, &n.aumid);
         // Something open may have grown out of the pill. If the call is nowhere else, it makes room.
         if !self.st.hushed.shows(Kind::Call, &n.aumid) && self.pill_is_open() {
-            self.close(false);
+            self.close(true);
         }
         crate::uia::announce(self, &format!("{} {}", n.title, n.body));
         let now = Instant::now();
         self.st.calls.retain(|c| c.until > now && c.note.id != n.id);
-        self.st.calls.push(Caller { note: n, until: now + RINGS, rings });
+        self.st.calls.push(Caller { note: n, until: now + RINGS, rings, window: None });
+        self.dirty |= topic::NOTES;
+    }
+    /// A window that may be a call, of a program that says nothing about it to Windows.
+    fn attend(&mut self, window: isize) {
+        if self.st.cfg.alerts.in_pill && !self.run.hands_off && self.attended.iter().all(|a| a.window != window) {
+            self.attended.push(Attended { window, tell: calls::follow(window, self.link.post(Msg::Call)), hidden: false });
+        }
+    }
+    fn call_news(&mut self, window: isize, news: calls::News) {
+        self.look_at_lock();
+        match news {
+            // Left to its own window, which rings by itself. Nobody looks after it any longer.
+            calls::News::Rings { .. } if self.quiet() || self.game || !self.st.cfg.alerts.in_pill => self.attended.retain(|a| a.window != window),
+            calls::News::Rings { app, who, what, no } => {
+                self.put_back();
+                if self.alone() && self.pill_is_open() {
+                    self.close(true);
+                }
+                crate::uia::announce(self, &format!("{who} {what}"));
+                let button = |yes, label: &str| Button { label: label.into(), says: String::new(), link: false, yes: Some(yes) };
+                let buttons = no.then(|| button(false, tr("Decline"))).into_iter().chain([button(true, tr("Accept"))]).collect();
+                // Windows counts its own from the other end.
+                let id = u32::MAX - (window as u32 & 0xFFFF);
+                let note = notify::Note { id, app: self.st.app_name(&app), aumid: app, title: who, body: what, at: util::now(), kind: Kind::Call, buttons, ..Default::default() };
+                self.st.calls.push(Caller { note, until: Instant::now() + RINGS, rings: false, window: Some(window) });
+            }
+            calls::News::Over | calls::News::Stuck => {
+                self.later(Tick::Windows, 300);
+                self.attended.retain(|a| a.window != window);
+                self.st.calls.retain(|c| c.window != Some(window));
+            }
+        }
+        self.dirty |= topic::NOTES;
+    }
+    /// Are calls to be seen in the pill and nowhere else?
+    fn alone(&self) -> bool {
+        self.st.cfg.hushes() == Some(Hush::All) && self.visible && self.failed == 0 && !self.game && !self.quiet()
+    }
+    /// The window of a call makes room for the pill, as long as it really is there.
+    fn make_room(&mut self) {
+        let out = self.alone() && !self.pill_is_open() && self.screens.iter().any(|s| s.shows(Island::Pill));
+        let shown = self.st.call().and_then(|c| c.window).filter(|_| out);
+        let mut other = false;
+        for a in &mut self.attended {
+            let hide = shown == Some(a.window);
+            if hide != a.hidden && a.tell.send(calls::Cmd::Hide(hide)).is_ok() {
+                a.hidden = hide;
+                other = true;
+            }
+        }
+        if other {
+            // Windows does not say that a window can be seen no more, or again. The bar is not to lead there.
+            self.later(Tick::Windows, 300);
+        }
+    }
+    /// Somebody has decided about a call that has a window of its own.
+    pub fn tell_call(&mut self, window: isize, what: calls::Cmd) {
+        // It comes to the front, so whatever is open goes. Turning it down changes nothing.
+        if !matches!(what, calls::Cmd::Answer(false)) {
+            self.expect();
+            self.close(false);
+        }
+        if let Some(a) = self.attended.iter_mut().find(|a| a.window == window) {
+            let _ = a.tell.send(what);
+            // It knows by itself whether the window is needed now.
+            a.hidden = false;
+        }
+        self.st.calls.retain(|c| c.window != Some(window));
         self.dirty |= topic::NOTES;
     }
     /// Has a panel grown out of the pill? Then there is none.
@@ -2164,12 +2250,21 @@ impl App {
             self.alive = turns != self.turns.0 || turns == 0;
             self.turns = (turns, Instant::now());
         }
+        self.look_at_lock();
         banners::look();
         // It may be on its way just now.
         self.unguarded = if crate::guard::there() { 0 } else { self.unguarded + 1 };
         if self.unguarded > 1 {
             self.unguarded = 0;
             crate::guard::start();
+        }
+    }
+    /// Ask, instead of relying on having been told.
+    fn look_at_lock(&mut self) {
+        let on = power::locked();
+        if on != self.locked {
+            self.locked = on;
+            self.seen();
         }
     }
     /// The display was switched, or the computer locked.
@@ -2628,6 +2723,8 @@ impl App {
         tray::stop();
         self.screens.clear();
         os::plop::ring(None);
+        self.attended.clear();
+        calls::put_back();
         if !self.run.trial {
             taskbar::give_back(Duration::ZERO);
             banners::give_back(Duration::from_secs(1));
@@ -2646,10 +2743,6 @@ impl App {
     }
 }
 
-/// Whether Liquidows should step aside for a game.
-/// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
-/// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
-/// instead of opening Liquidows's bar and Start menu underneath it.
 /// From the same program and under the same title, which is the name of whoever writes.
 fn same_chat(a: &notify::Note, b: &notify::Note) -> bool {
     (&a.aumid, &a.title) == (&b.aumid, &b.title)
@@ -2673,6 +2766,10 @@ fn time(cfg: &Config, n: &notify::Note) -> Duration {
         secs
     }
 }
+/// Whether Liquidows should step aside for a game.
+/// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
+/// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
+/// instead of opening Liquidows's bar and Start menu underneath it.
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }

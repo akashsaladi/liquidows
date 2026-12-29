@@ -24,7 +24,7 @@ mod views;
 mod win;
 
 use liquidows_platform::banners::{self, Whose};
-use liquidows_platform::{taskbar, util};
+use liquidows_platform::{calls, taskbar, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
@@ -75,6 +75,7 @@ fn main() {
             }
         }
         "--restore" => {
+            calls::put_back();
             banners::restore(Whose::Anybody);
             taskbar::restore();
         }
@@ -123,6 +124,7 @@ fn run(trial: bool) {
     let screens = var("LIQUIDOWS_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, hands_off: var("LIQUIDOWS_TEST").is_some(), screens };
     // A copy that did not end properly may have left Windows quiet, and the taskbar hidden.
+    calls::put_back();
     banners::restore(Whose::Nobody);
     if !trial {
         taskbar::give_back(PATIENCE);

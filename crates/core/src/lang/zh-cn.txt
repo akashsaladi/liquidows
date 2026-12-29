@@ -345,6 +345,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = 来电只在胶囊中显示
 Otherwise Windows shows them too, and rings = 否则 Windows 也会显示并响铃
 Its notifications are shown nowhere now, as Windows does not keep them = Windows 不保留其通知，因此现在任何地方都不会显示
+Accept = 接听
+Decline = 拒绝
 For how long = 显示时长
 Offer login codes = 提取登录验证码
 A code from a message is one click from the clipboard = 点击即可复制消息中的验证码

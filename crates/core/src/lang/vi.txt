@@ -346,6 +346,8 @@ It shows no banners of its own and makes no sound for them while Liquidows runs 
 Calls only in the pill = Cuộc gọi chỉ hiện ở nút trung tâm
 Otherwise Windows shows them too, and rings = Nếu không, Windows cũng hiện và đổ chuông
 Its notifications are shown nowhere now, as Windows does not keep them = Thông báo của ứng dụng này hiện không hiển thị ở đâu cả, vì Windows không lưu chúng
+Accept = Chấp nhận
+Decline = Từ chối
 For how long = Trong bao lâu
 Offer login codes = Đề xuất mã đăng nhập
 A code from a message is one click from the clipboard = Nhấp một lần để sao chép mã từ tin nhắn vào bảng tạm
