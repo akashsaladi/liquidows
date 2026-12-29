@@ -34,6 +34,11 @@ impl Icon {
         !self.hidden && !self.of_windows() && self.image.is_some()
     }
 
+    /// Whether there is a program behind it that can be quit. Those of Explorer belong to the desktop.
+    pub fn quits(&self) -> bool {
+        self.hwnd == 0 || !crate::wins::is_shell(owner_pid(self))
+    }
+
     /// Volume, network, battery and notifications, which Windows itself puts there.
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
@@ -401,6 +406,26 @@ unsafe fn lend_tasks(h: HWND) -> isize {
 }
 
 const RAISE: usize = 1;
+const TIDY: u32 = WM_APP + 1;
+
+/// Drop the icons whose program is gone. Without this they stay until the next look around.
+pub fn tidy() {
+    let h = WINDOW.load(Relaxed);
+    if h != 0 {
+        unsafe { SendMessageTimeoutW(hwnd(h), TIDY, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) };
+    }
+}
+fn drop_dead() {
+    let dead = HOST.with_borrow_mut(|host| {
+        let host = host.as_mut()?;
+        let n = host.icons.len();
+        host.icons.retain(|i| unsafe { IsWindow(Some(hwnd(i.hwnd))) }.as_bool());
+        (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
+    });
+    if let Some((post, icons)) = dead {
+        post(Event::Icons(icons));
+    }
+}
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -449,20 +474,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                 }
-                let mut ask = vec![];
-                let dead = HOST.with_borrow_mut(|host| {
-                    let host = host.as_mut()?;
-                    let n = host.icons.len();
-                    host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
-                    ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
-                    (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
-                });
-                if let Some((p, i)) = dead {
-                    p(Event::Icons(i));
-                }
+                drop_dead();
+                let ask = HOST.with_borrow_mut(|host| host.as_mut().map(|host| host.restart.tick(bar, first == Some(h), &host.icons, window_pid)).unwrap_or_default());
                 for owner in ask {
                     let _ = PostMessageW(Some(hwnd(owner)), RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
                 }
+                LRESULT(0)
+            }
+            TIDY => {
+                drop_dead();
                 LRESULT(0)
             }
             WM_CLOSE => {

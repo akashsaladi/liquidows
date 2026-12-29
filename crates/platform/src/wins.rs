@@ -18,6 +18,7 @@ use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -52,12 +53,12 @@ fn class(h: HWND) -> String {
     let n = unsafe { GetClassNameW(h, &mut b) };
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
-fn cloaked(h: HWND) -> bool {
+fn cloak(h: HWND) -> u32 {
     let mut v = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut _ as _, 4);
     }
-    v != 0
+    v
 }
 pub fn title(h: isize) -> String {
     let mut b = [0u16; 512];
@@ -76,6 +77,9 @@ fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
 
 /// Would the taskbar show it?
 fn on_taskbar(h: HWND) -> bool {
+    fits_taskbar(h) && cloak(h) == 0
+}
+fn fits_taskbar(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return false;
@@ -85,15 +89,58 @@ fn on_taskbar(h: HWND) -> bool {
             return false;
         }
         let forced = ex.contains(WS_EX_APPWINDOW);
-        if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())) {
+        if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || is_owned(h)) {
             return false;
         }
         // Apps may ask the taskbar to leave a window out.
-        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() || cloaked(h) {
+        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() {
             return false;
         }
         !matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
     }
+}
+
+/// All windows of a program that stand on their own, seen or not.
+pub(crate) fn of(process: u32) -> Vec<HWND> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        let (process, v) = unsafe { &mut *(l.0 as *mut (u32, Vec<HWND>)) };
+        if pid(h) == *process {
+            v.push(h);
+        }
+        true.into()
+    }
+    let mut found = (process, vec![]);
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut found as *mut _ as isize));
+    }
+    found.1
+}
+/// Has it something in it, on this desktop or on another one?
+fn there(h: HWND) -> bool {
+    let mut r = RECT::default();
+    cloak(h) & !DWM_CLOAKED_SHELL == 0 && unsafe { GetWindowRect(h, &mut r) }.is_ok() && r.right > r.left && r.bottom > r.top
+}
+/// Has it a button on a taskbar, if only on that of another desktop?
+pub(crate) fn has_button(h: HWND) -> bool {
+    fits_taskbar(h) && there(h)
+}
+fn owner(h: HWND) -> Option<HWND> {
+    unsafe { GetWindow(h, GW_OWNER) }.ok().filter(|o| !o.is_invalid())
+}
+pub(crate) fn is_owned(h: HWND) -> bool {
+    owner(h).is_some()
+}
+/// Is it a dialog that keeps the window it belongs to waiting?
+pub(crate) fn is_modal(h: HWND) -> bool {
+    owner(h).is_some_and(|o| !unsafe { IsWindowEnabled(o) }.as_bool())
+}
+/// Does it still listen at all?
+pub(crate) fn answers(h: HWND) -> bool {
+    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, None) }.0 != 0
+}
+/// Could somebody answer in it? That goes for dialogs too, which have no button.
+pub(crate) fn answerable(h: HWND) -> bool {
+    unsafe { IsWindowVisible(h).as_bool() && IsWindowEnabled(h).as_bool() && !overlay_style(WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32)) && class(h) != "tooltips_class32" && there(h) }
 }
 
 fn window_aumid(h: HWND) -> Option<String> {
@@ -400,7 +447,7 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
         let w = hwnd(h);
-        if h == 0 || !IsWindowVisible(w).as_bool() || cloaked(w) {
+        if h == 0 || !IsWindowVisible(w).as_bool() || cloak(w) != 0 {
             return None;
         }
         let mut pid = 0;
