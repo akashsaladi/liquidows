@@ -8,7 +8,7 @@ What is under a version here becomes the text of its release, and what the progr
 
 - A drop of water is heard when the pill comes out with a notification, a login code, an agent that waits or a timer that is over. It can be switched off under *Settings → Notifications*.
 - Notifications come from the pill only. While Liquidows runs, Windows shows no banners of its own and makes no sound for them, so there is no need to switch on do not disturb. Your own do not disturb stays as it is, and Windows is as before when Liquidows ends. The switch is *Keep Windows quiet* under *Settings → Notifications*.
-- A call comes out of the pill with its buttons, such as Accept and Decline, if its program sends them with the notification, as WhatsApp does. Windows shows the call too, until you choose *Calls only in the pill*. Then the pill rings by itself.
+- A call comes out of the pill with its buttons, such as Accept and Decline, if its program sends the call as a notification with buttons. WhatsApp opens a window of its own instead, which the pill does not know yet. Windows shows the call too, until you choose *Calls only in the pill*. Then the pill rings by itself.
 - Notifications that arrive together are shown one after the other. What comes while somebody is calling, the home panel is open or the screen is locked waits for its turn.
 - `liquidows --restore` also makes Windows show its banners again.
 
