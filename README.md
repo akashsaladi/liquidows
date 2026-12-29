@@ -54,7 +54,7 @@ Liquidows takes the place of the Windows taskbar, Start menu, Alt+Tab and quick 
 no browser engine and no account, and the taskbar comes back when you quit it.
 
 - **Control Center:** glass tiles in the right corner next to the bar for Wi-Fi, Bluetooth, music, focus, background programs, brightness, volume, microphone, screenshots, power and more. It pours out of the block you click and flows back into it.
-- **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers and notifications, and opens into the home panel.
+- **Bar and pill:** apps, weather, memory, processor and network as glass islands. The pill in the middle shows music, timers, notifications and calls, and opens into the home panel. While it does, Windows shows no banners of its own.
 - **Start, search and clipboard:** apps, files, settings and sums, and a searchable list of what you copied, pictures included.
 - **Any side:** the bar can be at the bottom, top, left or right, or taken apart as a *Setup*: a dock below, the pill in the middle above, the rest in the corners.
 - **Themes:** Glass, Black (semi or full glass), Dark, Light, or the same as Windows, in 16 languages.

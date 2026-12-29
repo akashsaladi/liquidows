@@ -287,6 +287,26 @@ A click has to go to the program that sent it. `launch` in the original text say
 `platform/activate.rs` hands it back the way Windows does: to the class the program has registered for that, in the registry, its package or its shortcut. Store apps
 without one are started with it. If neither works the program is brought to the front. `examples/sender.rs` shows a notification and says what came back.
 
+### Keeping Windows quiet
+
+Two banners for one message are one too many. Windows has a way to be quiet for a while without do not disturb being on: it does so during a film or a game.
+`platform/banners.rs` sets such a moment, by a class of Windows that is not documented (`QuietHoursSettings`); only the first few of its calls are used. It lives in the
+memory of a service, so it is never written to the disk, ends with the session, and leaves the user's own do not disturb alone.
+
+- Windows numbers its reasons for such a moment. Ours has the number of one that hardly ever happens, so it can be told from the others.
+- A reason of Windows that is stricter or less strict replaces ours, and when it ends nothing holds. Windows says that something changed, and ours is set again, at
+  most six times in ten seconds.
+- There are two strengths (`Hush` in `core/banners.rs`). The usual one lets through what the user lets through: calls, reminders, chosen apps. `Quiet::shows` knows what
+  that is, so that the pill leaves it out. The strict one, for *Calls only in the pill*, lets only alarms through, and is not used while nobody can press the
+  pill: on a locked screen, in a game, during do not disturb and focus.
+- Windows is only quiet as long as somebody hears its notifications. If access to them is lost or the thread that listens stands still, it may show them again.
+- `banners.txt` says that it is quiet for us. The second process and the next start look there, as with the taskbar.
+
+A call is a notification with the scenario `incomingCall`. Its buttons are in the original text, and pressing one hands its words back to the program the way a click
+does (`core/toast.rs`, `platform/activate.rs`). The pill keeps it until the program takes the notification away.
+
+### The drop that is heard
+
 The drop that is heard with the pill is worked out in `core/plop.rs` each time, in some 30 ms on a thread of its own, and forgotten when it has been played. It is a sum of bubbles: each is a
 tone that climbs and fades. It is silent whenever the pill has nothing to show: do not disturb, focus, games and full screen.
 
@@ -342,6 +362,7 @@ In `%LOCALAPPDATA%\Liquidows` (or the folder in `LIQUIDOWS_HOME`):
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
+| `banners.txt` | there only while Windows is kept from showing banners |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `apps.json`, `icons.bin` | the apps and their icons as Windows gave them the last time |

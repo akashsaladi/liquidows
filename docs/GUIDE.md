@@ -17,11 +17,18 @@ light up from the point of the click, islands rise to meet the pointer. There is
 three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. A click on a notification opens what it is about, such as the chat, and it stays while you point at it. A drop of water is heard with it, as loud as *System sounds* in the volume mixer of Windows; the switch is under *Settings → Notifications*. Click it and it becomes the home panel:
+notification, a volume change, a microphone or camera in use, a login code to copy. A click on a notification opens what it is about, such as the chat, and it stays while you point at it. A drop of water is heard with it, as loud as *System sounds* in the volume mixer of Windows; the switch is under *Settings → Notifications*. Click the pill and it becomes the home panel:
 
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+
+**Notifications come from the pill only.** While Liquidows runs, Windows shows no banners of its own and makes no sound for them, without do not
+disturb being switched on. What you let through in *Windows Settings → Notifications → Set priority notifications* is still shown by Windows. In a film or
+a game it is as Windows has it. The switch is *Keep Windows quiet* under *Settings → Notifications*.
+
+**Calls** come out of the pill with the buttons their program sends along, such as Accept and Decline. Windows shows the call too and rings, until you
+switch on *Calls only in the pill*; then the pill rings. On a locked screen and in a game Windows always shows them, because nobody can press the pill there.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
@@ -97,6 +104,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 - A second, tiny process waits for the first. When Liquidows quits, crashes or is killed, even together with its process tree, that one
   puts the taskbar back. After a crash it also starts Liquidows again, unless it had been running for less than a minute.
 - No system file is touched, nothing is injected into other programs, no administrator rights are needed.
+- The same goes for the banners of Windows: whoever puts the taskbar back lets Windows show them again.
 - If all else fails: `liquidows --restore`.
 
 ## Removing it, and updates
@@ -155,6 +163,12 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 - The Control Center cannot be seen in screenshots, recordings and shared screens, because its glass has to see the screen without itself.
   With the Glass and Black themes that goes for the bar and all panels. Choose Dark or Light if they have to be in the picture.
 - The Glass and Black themes need more memory than the others, 70–85 MB at rest.
+- The buttons of a call can be pressed with the pointer only.
+- If you have told Windows not to keep the notifications of a program in its notification centre, nobody hears of them, so they are nowhere while Windows is quiet.
+  *Settings → Notifications* names such programs.
+- A call of Phone Link is shown by Windows, not by the pill, because it is sent as an alarm.
+- If Liquidows and its second process are killed at the same moment, Windows stays quiet until Liquidows starts again, you sign out, or you run
+  `liquidows --restore`.
 - The Control Center has not been tried on several monitors or on an HDR screen.
 - Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
 
