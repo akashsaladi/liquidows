@@ -271,6 +271,30 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
+### Quitting what is behind an icon
+
+There is no request to quit. Most programs with an icon only hide when their window is closed, and what their own menu says is known to nobody else.
+What every program has to be ready for is the end of the session, so `platform/leave.rs` does that in small, for one process:
+
+1. Its windows with a button on the taskbar are closed one after the other, the way the user would, so it can ask about unsaved work. A window that is new
+   and stays for 0.7 s counts as a question, and so does one that is still open after 3 s although it listens. Browsers with several windows skip this step,
+   because they would remember only the last one closed.
+2. All its windows get `WM_QUERYENDSESSION` with `ENDSESSION_CLOSEAPP`, as an installer does through the Restart Manager. One no is enough to stop here,
+   and those who agreed are told that nothing comes of it.
+3. Then `WM_ENDSESSION`. Once every window has returned from it, Windows may end a program at any time. So whatever is still there after 2.5 s is ended,
+   unless it goes on writing to files, which it may for 10 s.
+
+Many programs save inside one of these messages, or after their last window has gone. That is why the messages are sent from a thread of their own with
+20 s to answer, and why a program without its windows, or one that does not listen, is never ended here: it is taken to be leaving, and stays if it does not. The same
+goes for one that has a window or a dialog on the screen in the end.
+
+A program that stayed is not asked again within a minute: the next click ends it. Explorer has no ✕, because it is the desktop too. Only the process of the icon is
+ended, never what it has started, as that may be a game or a document. The tests run all of this against programs of their own that obey, hide, ask, refuse, take
+their time or do not listen.
+
+When a program goes, the rows of the list move, and another ✕ may come to lie under the pointer. For 0.7 s after that no ✕ can be pressed. For screen readers
+the window of the program is part of the number of its ✕, so an old number finds nothing instead of a neighbour.
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in

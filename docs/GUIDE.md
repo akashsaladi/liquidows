@@ -56,7 +56,7 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 - Wi-Fi and Bluetooth: the round part switches, the rest opens the networks or devices.
 - Music: the buttons control the player, a click on the song opens it.
 - In the background: the icons other programs keep in the notification area, and how many there are. A click uses one, a right click opens
-  its menu, and the rest of the tile lists them all.
+  its menu, and the rest of the tile lists them all. There, the ✕ beside a program quits it.
 - Brightness (external monitors too) and volume. The round button beside the volume leads to the output and a volume for every app.
 - Quiet, dark or light, microphone, power saving, screenshot, colour picker, night light and cast.
 - At the bottom: battery and power mode, accessibility, lock, settings, and a menu to turn the computer off.
@@ -96,6 +96,10 @@ Click it to show the desktop and click again to bring your windows back. Drag it
 To keep a notification-area icon on the bar, click *In the background* in the Control Center and switch it on there.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see all of them.
+
+The ✕ in that list quits a program. It gets the chance to save its work first, as when you turn the computer off. If it has a question, that comes to the
+front and the program stays; a second click on the ✕, which is red by then, ends it without asking. Programs that run as administrator cannot be quit from here.
+It starts again with Windows if it is set to do so.
 
 ## Your taskbar always comes back
 
