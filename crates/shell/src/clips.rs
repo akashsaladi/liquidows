@@ -11,6 +11,7 @@ use crate::ui::Ui;
 use crate::views::{clips, topic};
 use crate::win;
 use liquidows_compose::Bitmap;
+use liquidows_core::commands::{chord, Chord, Command, Kind};
 use liquidows_core::config::Island;
 use liquidows_core::edit::TextBox;
 use liquidows_core::i18n::tr;
@@ -29,6 +30,8 @@ pub struct Pasting {
     since: Instant,
     /// Since when that window has the keyboard.
     there: Option<Instant>,
+    /// These keys instead of those for pasting.
+    keys: Option<Chord>,
 }
 /// On the pointer, on its way into another program.
 pub struct Taking {
@@ -264,7 +267,15 @@ impl App {
         // Moving up is for when nobody is looking any more.
         self.close(false);
         self.keep(k.clone());
-        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
+        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None, keys: None });
+        self.later(Tick::Paste, 0);
+    }
+    /// Let the program of a window do something from the menu bar, by the keys it knows that by. They are on the same way as what is pasted.
+    pub fn command(&mut self, to: isize, c: Command) {
+        let Some(keys) = chord(c, Kind::of(&wins::class_of(to))) else { return };
+        self.close(false);
+        wins::activate(to);
+        self.pasting = Some(Pasting { what: None, to, since: Instant::now(), there: None, keys: Some(keys) });
         self.later(Tick::Paste, 0);
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
@@ -278,6 +289,9 @@ impl App {
             wins::activate(p.to);
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
+            if p.keys.is_some() {
+                return self.say(tr("That did not work"), "");
+            }
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
         }
         if wins::foreground() != p.to {
@@ -285,7 +299,10 @@ impl App {
         } else if !keys::busy() {
             // The window needs a moment to give the keyboard to the field that had it.
             if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
-                return keys::paste();
+                return match p.keys {
+                    Some(k) => keys::chord(k),
+                    None => keys::paste(),
+                };
             }
         }
         self.pasting = Some(p);
@@ -410,7 +427,7 @@ impl App {
                     p.stroke(a, 12.0, 1.0, st.pal.line);
                 }
                 None => {
-                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h });
+                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, folded: false, monitor, w, h });
                     let c = ui.c;
                     ui.p.fill(a, 13.0, if c.dark { liquidows_core::color::rgb(0x26262b) } else { liquidows_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);

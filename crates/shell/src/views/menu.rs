@@ -3,16 +3,20 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use liquidows_compose::painter::Shared;
+use liquidows_core::commands::{chord, Command, Kind};
 use liquidows_core::i18n::tr;
 use liquidows_core::rect;
 use liquidows_core::removal::{self, Remove};
 use liquidows_core::stash::StashKind;
+use liquidows_platform::wins;
 
 struct Item {
     glyph: char,
     label: String,
     act: Act,
     bad: bool,
+    /// The keys that do the same.
+    keys: String,
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
@@ -20,6 +24,21 @@ const GAP: f32 = 9.0;
 const QUESTION: char = ' ';
 /// Leaves the place of the icon empty.
 const NONE: char = '\0';
+
+/// How many windows of a program its menu lists.
+const WINDOWS: usize = 9;
+/// Between the words and the keys.
+const KEYS: f32 = 26.0;
+
+pub fn title(t: Title) -> &'static str {
+    match t {
+        Title::File => tr("File"),
+        Title::Edit => tr("Edit"),
+        Title::View => tr("View"),
+        Title::Window => tr("Window"),
+        Title::All => tr("Menus"),
+    }
+}
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
@@ -30,8 +49,8 @@ pub fn question(st: &State, id: &str) -> String {
     tr("Uninstall {}?").replace("{}", &name)
 }
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
-    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
-    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false, keys: String::new() });
+    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true, keys: String::new() });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
@@ -80,7 +99,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
-            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
+            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, keys: String::new() };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
@@ -100,6 +119,80 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
+            v
+        }
+        Menu::Mark => vec![
+            i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+            i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+            i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+            None,
+            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
+            i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
+            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+            None,
+            // Whoever does not like it finds the way back right here.
+            i(g::BACK, tr("Back to the old bar"), Act::Set(std::rc::Rc::new(|c| c.bar.menu = false))),
+            i(g::CLOSE, tr("Quit Liquidows"), Act::Quit),
+        ],
+        Menu::Title(Title::All) => {
+            let mut v = vec![];
+            for t in Title::EACH {
+                let part = items(st, monitor, &Menu::Title(t));
+                if !v.is_empty() && !part.is_empty() {
+                    v.push(None);
+                }
+                v.extend(part);
+            }
+            v
+        }
+        Menu::Title(t) => {
+            let Some(w) = st.front() else { return vec![] };
+            let (h, kind) = (w.hwnd, Kind::of(&wins::class_of(w.hwnd)));
+            // Windows does not let others press keys in a program that runs as administrator.
+            let deaf = wins::elevated(w.pid);
+            let by_keys = |glyph, label: &str, c: Command| {
+                let k = chord(c, kind).filter(|_| !deaf)?;
+                Some(Some(Item { glyph, label: label.into(), act: Act::Command(h, c), bad: false, keys: k.name() }))
+            };
+            let groups: Vec<Vec<Option<Option<Item>>>> = match t {
+                Title::File => vec![
+                    vec![by_keys(g::ADD, tr("New"), Command::New), by_keys(g::FOLDER, tr("Open…"), Command::Open)],
+                    vec![by_keys(g::SAVE, tr("Save"), Command::Save), by_keys(g::PRINT, tr("Print…"), Command::Print)],
+                    vec![Some(i(g::CLOSE, tr("Close window"), Act::CloseWindow(h)))],
+                ],
+                Title::Edit => vec![
+                    vec![by_keys(g::UNDO, tr("Undo"), Command::Undo), by_keys(g::REDO, tr("Redo"), Command::Redo)],
+                    vec![by_keys(g::CUT, tr("Cut"), Command::Cut), by_keys(g::COPY, tr("Copy"), Command::Copy), by_keys(g::PASTE, tr("Paste"), Command::Paste)],
+                    vec![by_keys(g::ALL, tr("Select all"), Command::SelectAll), by_keys(g::SEARCH, tr("Find…"), Command::Find)],
+                ],
+                Title::View => vec![
+                    vec![by_keys(g::LARGER, tr("Zoom in"), Command::ZoomIn), by_keys(g::SMALLER, tr("Zoom out"), Command::ZoomOut), by_keys(NONE, tr("Actual size"), Command::ActualSize)],
+                    vec![by_keys(g::FULL, tr("Full screen"), Command::FullScreen)],
+                ],
+                _ => {
+                    let own = st.owner.get(&h);
+                    let others = st.wins.iter().filter(|x| st.owner.get(&x.hwnd) == own && own.is_some()).take(WINDOWS);
+                    vec![
+                        vec![Some(i(g::MINIMIZE, tr("Minimize"), Act::Minimize(h))), Some(i(g::MAXIMIZE, tr("Maximize"), Act::Maximize(h)))],
+                        others.map(|x| Some(i(if x.hwnd == h { g::CHECK } else { NONE }, if x.title.is_empty() { tr("Window") } else { &x.title }, Act::Window(x.hwnd)))).collect(),
+                        vec![Some(i(g::SCREEN, tr("Show desktop"), Act::ShowDesktop))],
+                    ]
+                }
+            };
+            let mut v = vec![];
+            for g in groups {
+                let some: Vec<_> = g.into_iter().flatten().collect();
+                if !v.is_empty() && !some.is_empty() {
+                    v.push(None);
+                }
+                v.extend(some);
+            }
+            if v.is_empty() {
+                let why = tr("It runs as administrator and takes no commands from here");
+                v.push(Some(Item { glyph: QUESTION, label: why.into(), act: Act::None, bad: false, keys: String::new() }));
+            }
             v
         }
         Menu::Language => {
@@ -161,7 +254,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+    let keys = |i: &Item| if i.keys.is_empty() { 0.0 } else { sh.measure(&i.keys, 12.0, 400, None).0 + KEYS };
+    let w = v.iter().flatten().map(|i| keys(i) + sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
@@ -188,6 +282,10 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
         }
         q.cut_left(12.0);
+        if !i.keys.is_empty() {
+            let w = ui.p.measure(&i.keys, 12.0, 400) + 2.0;
+            ui.right(&i.keys, q.cut_right(w), 12.0, 400, c.faint);
+        }
         ui.text(&i.label, q, 13.0, 400, col);
     }
 }

@@ -84,6 +84,17 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
+    pub const SAVE: char = '\u{E74E}';
+    pub const PRINT: char = '\u{E749}';
+    pub const UNDO: char = '\u{E7A7}';
+    pub const REDO: char = '\u{E7A6}';
+    pub const CUT: char = '\u{E8C6}';
+    pub const ALL: char = '\u{E8B3}';
+    pub const LARGER: char = '\u{E8A3}';
+    pub const SMALLER: char = '\u{E71F}';
+    pub const FULL: char = '\u{E740}';
+    pub const MINIMIZE: char = '\u{E921}';
+    pub const MAXIMIZE: char = '\u{E922}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
     pub const SAVING: [char; 11] = ['\u{E863}', '\u{E864}', '\u{E865}', '\u{E866}', '\u{E867}', '\u{E868}', '\u{E869}', '\u{E86A}', '\u{E86B}', '\u{EA94}', '\u{EA95}'];
     pub const CHARGING: [char; 11] = ['\u{E85A}', '\u{E85B}', '\u{E85C}', '\u{E85D}', '\u{E85E}', '\u{E85F}', '\u{E860}', '\u{E861}', '\u{E862}', '\u{E83E}', '\u{EA93}'];
@@ -184,6 +195,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
+    /// The menus of the menu bar are put together into one.
+    pub folded: bool,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use liquidows_core::config::Island;
 use liquidows_core::edit::TextBox;
 use liquidows_core::i18n::tr;
 use liquidows_core::removal::Remove;
@@ -44,7 +45,9 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                // In the menu bar it hangs from the word, not from the pointer.
+                let x = if at.slot == Slot::Bar(Island::Front) { at.from.x } else { at.x };
+                self.open_menu(What::Menu(m), at.monitor, x, at.y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
@@ -57,7 +60,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (crate::overlay::floats(&self.st, &w) && panel_owner(&w).is_some() || matches!(w, What::Widget(liquidows_core::config::Island::Apps))).then_some(at.from);
+                    let from = (crate::overlay::floats(&self.st, &w) && panel_owner(&w).is_some() || matches!(w, What::Widget(Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -130,6 +133,17 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::Command(h, c) => self.command(h, c),
+            Act::Minimize(h) => {
+                self.close(false);
+                wins::minimize(h);
+                self.after(Tick::Windows, 200);
+            }
+            Act::Maximize(h) => {
+                self.close(false);
+                wins::activate(h);
+                wins::resize(h, !wins::zoomed(h));
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);

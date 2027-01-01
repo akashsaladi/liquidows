@@ -75,12 +75,15 @@ fn snap(win: isize) -> Rc<Snap> {
 
 // Numbers for places: the surface, whether it is the scrolled part, and which one in it.
 const GROUP: usize = 0x7ffff;
+fn islands() -> impl Iterator<Item = Island> {
+    Island::ALL.iter().chain(Island::BUILT_IN).copied()
+}
 fn surface_no(s: Slot) -> usize {
     match s {
         Slot::Menu => 1,
         Slot::Sheet => 2,
         Slot::Pop => 3,
-        Slot::Bar(i) => 4 + Island::ALL.iter().position(|x| *x == i).unwrap_or(0),
+        Slot::Bar(i) => 4 + islands().position(|x| x == i).unwrap_or(0),
     }
 }
 fn encode(s: Slot, p: Place) -> usize {
@@ -96,7 +99,7 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         1 => Slot::Menu,
         2 => Slot::Sheet,
         3 => Slot::Pop,
-        n => Slot::Bar(*Island::ALL.get(n.checked_sub(4)?)?),
+        n => Slot::Bar(islands().nth(n.checked_sub(4)?)?),
     };
     let n = id & 0x3ffff;
     Some((slot, if id >> 19 & 1 == 1 { Place::Body(n) } else { Place::Chrome(n) }))
@@ -473,7 +476,7 @@ mod tests {
     use super::*;
     #[test]
     fn numbers_lead_back_to_places() {
-        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));
+        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(islands().map(Slot::Bar));
         for s in slots {
             for p in [Place::Chrome(0), Place::Chrome(7), Place::Body(0), Place::Body(900)] {
                 assert_eq!(decode(encode(s, p)), Some((s, p)));

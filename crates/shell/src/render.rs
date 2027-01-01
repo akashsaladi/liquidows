@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light|black|glass] [saving] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right|setup]`
+/// `what out.png [light|black|glass] [saving] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb] [edge=top|left|right|setup|menu]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -45,9 +45,10 @@ pub fn run(args: &[String]) -> Result<()> {
             Some("top") => Edge::Top,
             Some("left") => Edge::Left,
             Some("right") => Edge::Right,
-            Some("setup") => Edge::Setup,
+            Some("setup" | "menu") => Edge::Setup,
             _ => Edge::Bottom,
         };
+        st.cfg.bar.menu = val("edge") == Some("menu");
         if has("saving") {
             st.mode = Some(os::power::Mode::Efficiency);
         }
@@ -259,6 +260,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "glance" => What::Glance,
+        "menu-mark" => What::Menu(Menu::Mark),
+        "menu-file" => What::Menu(Menu::Title(Title::File)),
+        "menu-edit" => What::Menu(Menu::Title(Title::Edit)),
+        "menu-view" => What::Menu(Menu::Title(Title::View)),
+        "menu-window" => What::Menu(Menu::Title(Title::Window)),
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
@@ -378,7 +385,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, folded: false, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -519,7 +526,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, folded: false, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None if st.cfg.bar.edge.upright() => (130.0, 1080.0),
         None if st.cfg.bar.edge == Edge::Setup => (1920.0, 1080.0),
@@ -542,7 +549,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     let (x, y) = if st.cfg.bar.edge.far() { (w - ctx.w, h - ctx.h) } else { (0.0, 0.0) };
                     let r = if st.cfg.bar.edge.upright() { r.offset(x, 0.0) } else { r.offset(0.0, y) };
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r), views::plain(st, &what));
+                    if !(st.cfg.bar.menu_bar() && i.glassless()) {
+                        glass(p, st, r, views::radius(&what, r), views::plain(st, &what));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -623,7 +632,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
                 62 => "Recipes",
                 _ => "Ideas for the garden",
             };
-            st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: 1, minimized: w % 4 == 3, monitor: 1 });
+            st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: std::process::id(), minimized: w % 4 == 3, monitor: 1 });
         }
     }
     st.active = 21;

@@ -218,6 +218,9 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Front => tr("App in front"),
+        Island::Glance => tr("At a glance"),
+        Island::Strip => tr("Menu bar"),
     }
 }
 
@@ -279,6 +282,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Position"));
             l.choose(tr("Place on the screen"), "", &places(cfg));
             if cfg.bar.edge == Edge::Setup {
+                l.toggle(tr("Menu bar (beta)"), tr("One line of glass at the top with the menus of the app in front"), cfg.bar.menu, |c| c.bar.menu ^= true);
                 l.note(tr("Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it."));
             }
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);

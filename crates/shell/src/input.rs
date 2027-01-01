@@ -116,6 +116,7 @@ impl App {
         let along = self.st.cfg.bar.edge.along((x, y));
         match &self.grab {
             Grab::None => {
+                self.next_menu(n, x, y);
                 self.point(n, Some((x, y)));
                 self.point_clip();
             }
@@ -142,7 +143,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, along);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && !(*i == Island::Apps && self.st.cfg.bar.edge == Edge::Setup) && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && !i.built_in() && !(*i == Island::Apps && self.st.cfg.bar.edge == Edge::Setup) && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -181,6 +182,17 @@ impl App {
                 self.drag_island(n, i, along);
             }
             Grab::Window => {}
+        }
+    }
+
+    /// One of the menus of the menu bar is open, and the pointer is on the word of another: that one takes its place.
+    fn next_menu(&mut self, n: usize, x: f32, y: f32) {
+        let id = self.screens[n].m.id;
+        let Some(Panel { what: What::Menu(now), from, .. }) = self.shown.menu.as_ref().filter(|m| m.monitor == id && self.st.cfg.bar.menu_bar()) else { return };
+        let Some((Slot::Bar(Island::Front), Some(p))) = self.screens[n].hit(&self.st, x, y).filter(|_| from.y < crate::layout::MENU) else { return };
+        let Some((Act::Open(What::Menu(next)), r)) = self.screens[n].spot(Slot::Bar(Island::Front), p).map(|(s, r)| (s.act.clone(), r)) else { return };
+        if next != *now {
+            self.open_menu(What::Menu(next), id, r.x, y);
         }
     }
 
@@ -429,7 +441,7 @@ impl App {
     /// The glass gives way a little under the finger.
     fn squeeze(&mut self, n: usize, slot: Slot, down: bool) {
         let on = if down { self.motion.feedback() } else { self.motion.bounce() };
-        let island = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(i)) if *i != Island::Apps);
+        let island = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(i)) if *i != Island::Apps && !self.st.cfg.bar.menu_bar());
         // Letting go always counts, whatever the island has become since.
         if !down || island && !self.motion.reduced {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.glass.press(down, on));
@@ -611,7 +623,12 @@ impl App {
         let edge = self.st.cfg.bar.edge;
         let middle = |r: Rect| edge.along((r.cx(), r.cy()));
         // A dock of its own is not part of the row.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && edge.of(b.0) == edge.of(i) && middle(b.1.rect) > x).min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect))).map(|b| b.0);
+        let next = self.screens[n]
+            .bar
+            .iter()
+            .filter(|b| b.0 != i && !b.0.built_in() && edge.of(b.0) == edge.of(i) && middle(b.1.rect) > x)
+            .min_by(|a, b| middle(a.1.rect).total_cmp(&middle(b.1.rect)))
+            .map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

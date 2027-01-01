@@ -13,9 +13,38 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
+/// The line of the menu bar and what lies on it.
+pub const MENU: f32 = 34.0;
+/// It reaches over the edges of the screen, so that only its lower edge is to be seen.
+const OVER: f32 = 24.0;
+/// The widest a pill gets that has nothing urgent to say. Its place is kept, or the menus beside it would jump with every song.
+pub const QUIET: f32 = 200.0;
+/// Between the menu bar and what hangs below it.
+const BELOW: f32 = 6.0;
+
+/// How much of a screen is kept free at this edge.
+pub fn strip(st: &State, edge: Edge) -> f32 {
+    if st.cfg.bar.menu_bar() && matches!(edge, Edge::Top | Edge::Setup) {
+        MENU
+    } else {
+        STRIP
+    }
+}
+/// How far the bar reaches from this edge.
+fn deep(st: &State, edge: Edge) -> f32 {
+    if st.cfg.bar.menu_bar() && matches!(edge, Edge::Top | Edge::Setup) {
+        MENU
+    } else {
+        MARGIN + bar::PILL_H
+    }
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    if st.cfg.bar.menu_bar() {
+        return menu_bar(st, sh, ctx, grown);
+    }
     if st.cfg.bar.edge == Edge::Setup {
         return apart(st, sh, ctx, grown);
     }
@@ -126,6 +155,60 @@ fn apart(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f3
     }
     out
 }
+/// The menu bar: one line of glass from side to side with everything on it, in the order it has otherwise, and the dock below. What the pill
+/// has to say, and what opens out of it, hangs under that line.
+fn menu_bar(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    let order = &st.cfg.bar.order;
+    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    ctx.apps = fit_apps(st.tasks_on(ctx.monitor).len(), bar::SLOT, 10.0 + bar::SLOT, ctx.w - MARGIN * 2.0);
+    ctx.folded = false;
+    let room = (ctx.w - QUIET) / 2.0 - GAP - MARGIN;
+    let wide = |ctx: Ctx, i: Island| bar::size(st, sh, ctx, i).0;
+    let on_side = |ctx: Ctx, before: bool| -> Vec<(Island, f32)> {
+        let own = order.iter().enumerate().filter(|(n, i)| (*n < mid) == before && !matches!(i, Island::Pill | Island::Apps)).map(|(_, i)| *i);
+        let all: Vec<Island> = if before { [Island::Front].into_iter().chain(own).collect() } else { [Island::Glance].into_iter().chain(own).collect() };
+        all.into_iter().map(|i| (i, wide(ctx, i))).filter(|i| i.1 > 0.0).collect()
+    };
+    let long = |v: &[(Island, f32)]| v.iter().map(|i| i.1).sum::<f32>();
+    let (mut left, mut right) = (on_side(*ctx, true), on_side(*ctx, false));
+    if long(&left) > room {
+        // The menus fit into one, which is better than to lose something.
+        ctx.folded = true;
+        left = on_side(*ctx, true);
+    }
+    // From the corner towards the pill. Too tight: who is closest to that goes first. It is all at a glance too.
+    for (side, near_end) in [(&mut left, true), (&mut right, false)] {
+        while long(side) > room {
+            let free = |i: &(Island, f32)| !i.0.fixed() && !i.0.built_in();
+            let k = if near_end { side.iter().rposition(free) } else { side.iter().position(free) };
+            let Some(k) = k else { break };
+            side.remove(k);
+        }
+    }
+    let y = (MENU - bar::LINE_H) / 2.0;
+    let mut out = vec![(Island::Strip, rect(-OVER, -OVER, ctx.w + 2.0 * OVER, MENU + OVER))];
+    let mut x = MARGIN;
+    for (i, w) in left {
+        out.push((i, rect(x, y, w, bar::LINE_H)));
+        x += w;
+    }
+    let mut x = ctx.w - MARGIN - long(&right);
+    for (i, w) in right {
+        out.push((i, rect(x, y, w, bar::LINE_H)));
+        x += w;
+    }
+    let (s, hangs) = match grown.filter(|g| g.0 == Island::Pill) {
+        Some(g) => (g.1, true),
+        None => (bar::size(st, sh, *ctx, Island::Pill), st.pill().speaks()),
+    };
+    out.push((Island::Pill, rect(((ctx.w - s.0) / 2.0).round(), if hangs { MENU + BELOW } else { y }, s.0, s.1)));
+    if order.contains(&Island::Apps) {
+        let s = bar::size(st, sh, *ctx, Island::Apps);
+        out.push((Island::Apps, rect(((ctx.w - s.0) / 2.0).round(), ctx.h - MARGIN - bar::PILL_H / 2.0 - s.1 / 2.0, s.0, s.1)));
+    }
+    out
+}
+
 /// The edge that something belongs to which comes out of there.
 pub fn near(st: &State, ctx: Ctx, from: Rect) -> Edge {
     match st.cfg.bar.edge {
@@ -145,7 +228,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
         let y = (from.cy() - h / 2.0).clamp(MARGIN, (ctx.h - h - MARGIN).max(MARGIN));
         return rect(if edge.far() { ctx.w - inset - w } else { inset }, y, w, h);
     }
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = if edge != Edge::Bottom && st.cfg.bar.menu_bar() { MENU } else { MARGIN + bar::pill_height(st) } + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -164,11 +247,15 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
     let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if edge.far() { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let y = if edge.far() { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(deep(st, edge) - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
+    if st.cfg.bar.menu_bar() && y < MENU {
+        // It hangs from the word that was clicked, like the menus of any program.
+        return rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), MENU + 4.0, s.0, s.1.min((ctx.h - MENU - 4.0 - MARGIN).max(1.0)));
+    }
     let line = match near(st, ctx, rect(x, y, 0.0, 0.0)) {
         Edge::Bottom => (y > ctx.h - STRIP).then_some((x, ctx.h - STRIP)),
         Edge::Top | Edge::Setup => (y < STRIP).then_some((x, STRIP)),
@@ -204,7 +291,7 @@ mod tests {
     use liquidows_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = liquidows_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, folded: false, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -293,6 +380,61 @@ mod tests {
                 assert!(above(&st, ctx, pill, (200.0, 100.0), 10.0).y > MARGIN + bar::PILL_H);
             }
         }
+    }
+    #[test]
+    fn the_menu_bar_has_everything_in_one_line() {
+        let sh = shared();
+        for (w, h) in [(2560.0, 1440.0), (1920.0, 1080.0), (1536.0, 864.0), (1366.0, 768.0), (1080.0, 1920.0), (800.0, 600.0)] {
+            for grown in [None, Some((Island::Pill, (456.0, 500.0)))] {
+                let (mut ctx, mut st) = screen(w, h);
+                st.cfg.bar.edge = Edge::Setup;
+                st.cfg.bar.menu = true;
+                st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Ai, Island::ShowDesktop];
+                let v = islands(&st, &sh, &mut ctx, grown);
+                let of = |i: Island| v.iter().find(|p| p.0 == i).map(|p| p.1);
+                let (strip, pill) = (of(Island::Strip).unwrap(), of(Island::Pill).unwrap());
+                assert!(v[0].0 == Island::Strip && strip.x < 0.0 && strip.right() > w && strip.bottom() == MENU, "it lies under all others");
+                assert!((pill.cx() - w / 2.0).abs() <= 1.0);
+                assert_eq!(pill.y > MENU, grown.is_some(), "what opens hangs below");
+                assert_eq!(of(Island::Front).unwrap().x, MARGIN);
+                assert_eq!(of(Island::ShowDesktop).or(of(Island::Status)).unwrap().right(), w - MARGIN);
+                let places: Vec<_> = v.iter().filter(|p| !matches!(p.0, Island::Strip | Island::Apps | Island::Pill)).collect();
+                for p in &places {
+                    assert!(p.1.x >= 0.0 && p.1.right() <= w && p.1.y >= 0.0 && p.1.bottom() <= MENU, "{p:?} on {w}x{h}");
+                }
+                for (a, b) in places.iter().zip(places.iter().skip(1)) {
+                    assert!(a.1.right() <= b.1.x, "{a:?} {b:?} on {w}x{h}");
+                }
+                if w >= 1000.0 {
+                    let quiet = ((w - QUIET) / 2.0, (w + QUIET) / 2.0);
+                    assert!(places.iter().all(|p| p.1.right() <= quiet.0 || p.1.x >= quiet.1), "the pill has its place on {w}x{h}");
+                }
+                if w >= 1500.0 {
+                    let order: Vec<_> = places.iter().map(|p| p.0).collect();
+                    use Island::*;
+                    assert_eq!(order, [Front, Disk, Memory, Cpu, Glance, Status, Ai, ShowDesktop], "the order is the one in the settings");
+                }
+                // A menu hangs from its word, and everything else is below the line too.
+                assert_eq!((at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).x, at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).y), (60.0, MENU + 4.0));
+                assert!(at(&st, ctx, w - 5.0, 20.0, (200.0, 300.0)).right() <= w - MARGIN);
+                assert!(above(&st, ctx, of(Island::Front).unwrap(), (200.0, 100.0), 10.0).y > MENU);
+                assert!(popover(&st, ctx, of(Island::Apps).unwrap(), (640.0, 400.0)).bottom() < of(Island::Apps).unwrap().y);
+            }
+        }
+    }
+    #[test]
+    fn what_is_urgent_does_not_move_the_menus() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.0, 864.0);
+        (st.cfg.bar.edge, st.cfg.bar.menu) = (Edge::Setup, true);
+        let rest = islands(&st, &sh, &mut ctx, None);
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let loud = islands(&st, &sh, &mut ctx, None);
+        for (a, b) in rest.iter().zip(&loud) {
+            assert_eq!(a.0, b.0);
+            assert!(a.0 == Island::Pill || a.1 == b.1, "{a:?} {b:?}");
+        }
+        assert!(loud.iter().any(|i| i.0 == Island::Pill && i.1.y > MENU));
     }
     #[test]
     fn the_corner_holds_any_panel() {

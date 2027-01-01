@@ -3,6 +3,7 @@ use liquidows_compose::Bitmap;
 use liquidows_core::agents::{Agent, Phase};
 use liquidows_core::banners::Quiet;
 use liquidows_core::color::{Color, Palette};
+use liquidows_core::commands::Command;
 use liquidows_core::config::{Agents, AppsOn, Config, Island};
 use liquidows_core::date::{minutes, Date};
 use liquidows_core::edit::TextBox;
@@ -37,6 +38,8 @@ pub enum What {
     Switcher,
     Quick(Quick),
     Widget(Island),
+    /// Background icons, memory, processor, disk and network on one sheet.
+    Glance,
     Weather,
     /// The windows of one app.
     Windows(String),
@@ -66,12 +69,29 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// Behind the mark at the left end of the menu bar.
+    Mark,
+    /// One of the menus of the program in front.
+    Title(Title),
     Power,
     /// The languages to choose from.
     Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Title {
+    File,
+    Edit,
+    View,
+    Window,
+    /// All of them in one, where there is no room for more.
+    All,
+}
+impl Title {
+    pub const EACH: [Title; 4] = [Title::File, Title::Edit, Title::View, Title::Window];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +194,10 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// Let the program of this window do something.
+    Command(isize, Command),
+    Minimize(isize),
+    Maximize(isize),
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -378,6 +402,12 @@ pub enum Pill {
     /// When it starts, and its title.
     Next(i64, String),
     Idle,
+}
+impl Pill {
+    /// It came out to say something, and goes back when that is said.
+    pub fn speaks(&self) -> bool {
+        matches!(self, Pill::Volume | Pill::Call | Pill::Toast | Pill::Shot | Pill::Code)
+    }
 }
 
 pub struct State {
@@ -644,6 +674,10 @@ impl State {
         } else {
             own
         }
+    }
+    /// The window the menu bar is about. Without one it is about the desktop.
+    pub fn front(&self) -> Option<&os::wins::Win> {
+        self.wins.iter().find(|w| w.hwnd == self.active && !w.minimized)
     }
     /// Who is calling right now.
     pub fn call(&self) -> Option<&Caller> {
