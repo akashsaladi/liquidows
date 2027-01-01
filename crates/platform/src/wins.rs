@@ -48,6 +48,10 @@ pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
 }
 
+/// What its program calls this kind of window.
+pub fn class_of(h: isize) -> String {
+    class(hwnd(h))
+}
 fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) };
@@ -421,6 +425,9 @@ pub fn resize(h: isize, up: bool) {
             let _ = ShowWindowAsync(w, to);
         }
     }
+}
+pub fn zoomed(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
 }
 pub fn close(h: isize) {
     unsafe {

@@ -333,6 +333,23 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Press these for the user.
+pub fn chord(c: liquidows_core::commands::Chord) {
+    let held = [(c.ctrl, VK_CONTROL), (c.shift, VK_SHIFT)];
+    let key = |up: bool| {
+        let mut i = press(VIRTUAL_KEY(c.key), up);
+        // There is another Insert on the number pad, and with Shift that one is a digit.
+        if VIRTUAL_KEY(c.key) == VK_INSERT {
+            unsafe { i.Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY };
+        }
+        i
+    };
+    let with = |up: bool| held.iter().filter(|h| h.0).map(move |h| press(h.1, up));
+    let all: Vec<INPUT> = with(false).chain([key(false), key(true)]).chain(with(true)).collect();
+    unsafe {
+        SendInput(&all, size_of::<INPUT>() as i32);
+    }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
