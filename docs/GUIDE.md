@@ -8,6 +8,13 @@ bottom, the pill sits in the middle at the top, and the rest goes to the corners
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
 
+**The menu bar (beta)** is another way to show the Setup: *Settings → Bar → Menu bar (beta)*. The islands at the top lie on one line of glass from
+side to side, in the order they have otherwise. At its left end are the mark, the name of the app in front and the menus *File*, *Edit*, *View* and
+*Window* for it. They press the keys written beside each line, so they do what the app does on these keys, which in a few apps is something else or nothing. In a terminal
+only what is safe there is offered, and apps that run as administrator take no commands from others. What the pill has to say hangs below the line. The
+small dome opens *At a glance*: programs in the background, memory, processor, disk and network on one sheet, and a click on a part opens it. To go back, click
+the mark and then *Back to the old bar*. The order of the islands, the theme and all else are as they were.
+
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Liquidows shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
 to hide these controls.

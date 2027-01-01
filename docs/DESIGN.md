@@ -234,6 +234,17 @@ edge is where the screen ends, `upright` whether the bar stands. `layout::island
 `Setup` has two edges. `Edge::of` says which one an island is at, `both` lists them, and `layout::near` finds the one that a panel belongs to.
 Each edge hides and comes back on its own: `Overlay::dock` is the lower one, `side` the upper, and `App::revealed` remembers which one the pointer called.
 
+### The menu bar
+
+`bar.menu` shows the top of the setup as a menu bar (`layout::menu_bar`). It is no place of its own, so nothing else in the settings changes with it. Three islands
+come with it and are never in `bar.order` (`Island::BUILT_IN`): `Strip`, the line of glass, which reaches over three edges of the screen so that only its lower rim
+shows; `Front`, the program in front and its menus; and `Glance`. What lies on the line has no glass of its own (`Glass::wet`). The pill has, and while it speaks or is
+open it hangs below. Its place on the line has a fixed width, or every song would move the menus.
+
+There is no way to reach the real menus of any program, so ours press keys (`core/commands.rs`), on the way that *Paste* takes: the window gets the keyboard first, and
+only when it has it and nothing is held down the keys follow. Ctrl+C would end what runs in a terminal, so there, and in programs made of web pages, which may have one
+inside, it is Ctrl+Insert.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle
