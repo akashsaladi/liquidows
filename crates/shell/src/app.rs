@@ -698,6 +698,7 @@ impl App {
             Tick::Level => self.level(),
             Tick::Windows => {
                 self.windows();
+                self.pass_on();
                 self.look_around();
             }
             Tick::Passing => {
@@ -1984,6 +1985,17 @@ impl App {
         if self.shown.menu.take().is_some() {
             self.focus = None;
             self.dirty |= topic::VIEW;
+        }
+    }
+    /// The window that a menu of ours closed or put away is gone, and Windows has given the keyboard back to us, who have no use for it. The
+    /// next window gets it.
+    fn pass_on(&mut self) {
+        let idle = self.shown.panel.is_none() && self.shown.menu.is_none() && self.passing.is_none() && self.pasting.is_none() && !liquidows_control::shown();
+        if !idle || !self.st.cfg.bar.menu_bar() || self.run.hands_off || !self.screens.iter().any(|s| s.input == wins::foreground()) {
+            return;
+        }
+        if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd)).map(|w| w.hwnd) {
+            wins::activate(h);
         }
     }
     /// Nothing was chosen from it. A menu bar is used for a moment in the middle of something else, so whoever had the keyboard gets it back.
