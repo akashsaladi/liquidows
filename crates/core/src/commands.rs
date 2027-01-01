@@ -42,7 +42,7 @@ impl Command {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Plain,
-    /// Made of web pages. There may be a terminal in it.
+    /// Made of web pages, or an editor. There may be a terminal in it.
     Web,
     /// Here Ctrl+C ends what is running, and other keys go to it too.
     Terminal,
@@ -51,8 +51,19 @@ impl Kind {
     /// By the class of its window.
     pub fn of(class: &str) -> Kind {
         match class {
-            "CASCADIA_HOSTING_WINDOW_CLASS" | "ConsoleWindowClass" | "PseudoConsoleWindow" | "mintty" | "VirtualConsoleClass" | "PuTTY" | "Alacritty" | "org.wezfurlong.wezterm" => Kind::Terminal,
-            c if c.starts_with("Chrome_WidgetWin_") || c == "MozillaWindowClass" => Kind::Web,
+            "CASCADIA_HOSTING_WINDOW_CLASS"
+            | "ConsoleWindowClass"
+            | "PseudoConsoleWindow"
+            | "mintty"
+            | "VirtualConsoleClass"
+            | "PuTTY"
+            | "Alacritty"
+            | "org.wezfurlong.wezterm"
+            | "KiTTY"
+            | "VTWin32" => Kind::Terminal,
+            // The editors of JetBrains, and Zed.
+            "MozillaWindowClass" | "SunAwtFrame" | "SunAwtDialog" | "Zed::Window" => Kind::Web,
+            c if c.starts_with("Chrome_WidgetWin_") => Kind::Web,
             _ => Kind::Plain,
         }
     }
@@ -122,7 +133,9 @@ mod tests {
             assert!(k.is_none_or(|k| k.key == INSERT || k.key == F11), "{c:?}");
         }
         // Editors have terminals inside.
-        assert!(chord(Command::Copy, Kind::of("Chrome_WidgetWin_1")).is_some_and(|k| k.key == INSERT));
+        for editor in ["Chrome_WidgetWin_1", "SunAwtFrame", "Zed::Window"] {
+            assert!(chord(Command::Copy, Kind::of(editor)).is_some_and(|k| k.key == INSERT));
+        }
     }
     #[test]
     fn no_two_commands_share_their_keys() {
