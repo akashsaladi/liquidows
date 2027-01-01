@@ -273,7 +273,12 @@ impl App {
     /// Let the program of a window do something from the menu bar, by the keys it knows that by. They are on the same way as what is pasted.
     pub fn command(&mut self, to: isize, c: Command) {
         let Some(keys) = chord(c, Kind::of(&wins::class_of(to))) else { return };
+        // A dialog of that program may be what the user was in.
+        let to = Some(self.before()).filter(|b| wins::exists(*b) && wins::root_owner(*b) == to).unwrap_or(to);
         self.close(false);
+        if self.run.hands_off {
+            return;
+        }
         wins::activate(to);
         self.pasting = Some(Pasting { what: None, to, since: Instant::now(), there: None, keys: Some(keys) });
         self.later(Tick::Paste, 0);
@@ -427,7 +432,7 @@ impl App {
                     p.stroke(a, 12.0, 1.0, st.pal.line);
                 }
                 None => {
-                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, folded: false, monitor, w, h });
+                    let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, folded: false, alone: false, monitor, w, h });
                     let c = ui.c;
                     ui.p.fill(a, 13.0, if c.dark { liquidows_core::color::rgb(0x26262b) } else { liquidows_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);

@@ -385,7 +385,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, folded: false, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, folded: false, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -526,7 +526,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, folded: false, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, folded: false, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None if st.cfg.bar.edge.upright() => (130.0, 1080.0),
         None if st.cfg.bar.edge == Edge::Setup => (1920.0, 1080.0),
@@ -635,7 +635,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: std::process::id(), minimized: w % 4 == 3, monitor: 1 });
         }
     }
-    st.active = 21;
+    (st.active, st.front) = (21, 21);
     st.attention.insert(61);
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;

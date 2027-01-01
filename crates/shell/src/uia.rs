@@ -121,7 +121,9 @@ pub fn is_same(id: usize, act: &Act) -> bool {
 pub fn publish(a: &App) {
     let all = a.screens.iter().map(|s| {
         let mut out = Snap { origin: (s.m.x, s.m.y), ..Default::default() };
-        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
+        // The line of the menu bar lies under all others and has nothing to press.
+        let bar = s.bar.iter().filter(|b| b.0 != Island::Strip).map(|b| Slot::Bar(b.0));
+        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(bar);
         for slot in slots {
             let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.shows(i))) else { continue };
             let group = surface_no(slot) << 20 | GROUP;

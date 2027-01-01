@@ -151,7 +151,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let Some(w) = st.front() else { return vec![] };
             let (h, kind) = (w.hwnd, Kind::of(&wins::class_of(w.hwnd)));
             // Windows does not let others press keys in a program that runs as administrator.
-            let deaf = wins::elevated(w.pid);
+            let deaf = wins::elevated(w.pid) && !wins::elevated(std::process::id());
             let by_keys = |glyph, label: &str, c: Command| {
                 let k = chord(c, kind).filter(|_| !deaf)?;
                 Some(Some(Item { glyph, label: label.into(), act: Act::Command(h, c), bad: false, keys: k.name() }))

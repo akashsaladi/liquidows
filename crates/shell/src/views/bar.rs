@@ -104,13 +104,13 @@ fn upright(st: &State, i: Island) -> bool {
     st.cfg.bar.edge.upright() && !(i == Island::Pill && matches!(st.pill(), Pill::Volume | Pill::Call | Pill::Toast | Pill::Shot | Pill::Code))
 }
 /// It lies on the line of the menu bar, without glass of its own, except for the pill.
-pub fn on_line(st: &State, i: Island) -> bool {
-    st.cfg.bar.menu_bar() && i != Island::Apps && !(i == Island::Pill && st.pill().speaks())
+pub fn on_line(st: &State, ctx: Ctx, i: Island) -> bool {
+    st.cfg.bar.menu_bar() && i != Island::Apps && !(i == Island::Pill && (ctx.alone || st.pill().speaks()))
 }
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let up = upright(st, i);
     let h = match i {
-        _ if on_line(st, i) => LINE_H,
+        _ if on_line(st, ctx, i) => LINE_H,
         Island::Pill if up => PILL_H,
         Island::Pill => pill_height(st),
         _ => H,
@@ -325,7 +325,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
     for &i in &pins[..visible] {
-        f.add(if f.h <= LINE_H { 28.0 } else { 32.0 }, |ui, r| super::quick::tray_icon(ui, i, r.center(r.w, r.h.min(32.0))));
+        f.add(if f.h <= LINE_H { 28.0 } else { 32.0 }, |ui, r| super::quick::tray_icon(ui, i, r.center(r.w.min(32.0), r.h.min(32.0))));
     }
     if visible < pins.len() {
         f.add(36.0, |ui, r| {
@@ -340,7 +340,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
-    let line = on_line(st, i);
+    let line = on_line(st, ctx, i);
     match i {
         Island::Strip => return,
         Island::Front => return front(f, st, ctx),
@@ -638,9 +638,13 @@ fn at_ease(f: &mut Flow, st: &State) {
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let left = t.left().as_secs_f32();
-            f.add(16.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 6.6, 2.2, left / t.total.max(1) as f32, c.accent, c.track));
+            let rests = t.paused.is_some();
+            f.add(16.0, |ui, r| match rests {
+                true => ui.p.icon(g::PAUSE, r, 12.0, c.dim),
+                false => ui.p.ring(r.cx(), r.cy(), 6.6, 2.2, left / t.total.max(1) as f32, c.accent, c.track),
+            });
             f.gap(7.0);
-            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 13.0, 600, c.text);
+            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 13.0, 600, if rests { c.dim } else { c.text });
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
@@ -1097,13 +1101,17 @@ mod tests {
         (st.cfg.bar.edge, st.cfg.bar.menu) = (liquidows_core::config::Edge::Setup, true);
         st.cfg.general.name = "Somebody with quite a long name indeed".into();
         let sh = liquidows_compose::Gfx::fonts().unwrap();
-        let ctx = Ctx { apps: 0, folded: false, monitor: 0, w: 1536.0, h: 864.0 };
+        let ctx = Ctx { apps: 0, folded: false, alone: false, monitor: 0, w: 1536.0, h: 864.0 };
         let wide = |st: &State| size(st, &sh, ctx, Island::Pill);
         assert!(wide(&st).0 <= crate::layout::QUIET && wide(&st).1 == LINE_H);
         st.own = vec![liquidows_core::store::OwnEvent { title: "A meeting whose name does not end at all".into(), start: st.now + 1500 }];
         assert!(matches!(st.pill(), Pill::Next(..)) && wide(&st).0 <= crate::layout::QUIET);
         st.timer = Some(Timer { total: 90000, ends: std::time::Instant::now() + std::time::Duration::from_secs(80000), paused: None, focus: true });
         assert!(st.pill() == Pill::Timer && wide(&st).0 <= crate::layout::QUIET);
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        assert_eq!(size(&st, &sh, Ctx { alone: true, ..ctx }, Island::Pill).1, PILL_H);
+        st.volume_until = None;
+        assert_eq!(size(&st, &sh, Ctx { alone: true, ..ctx }, Island::Pill).1, PILL_H, "without the line it stays as it is");
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert_eq!(wide(&st).1, PILL_H, "what it has to say is as large as ever");
     }

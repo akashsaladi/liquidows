@@ -814,7 +814,7 @@ impl App {
             Tick::TrayClick => {
                 self.tray_click = None;
                 let ours = self.screens.iter().any(|s| s.input == wins::foreground());
-                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_))) {
+                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_) | What::Glance)) {
                     self.close(false);
                 }
             }
@@ -1021,6 +1021,11 @@ impl App {
         let h = wins::root_owner(wins::foreground());
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
+        }
+        let desktop = || matches!(wins::class_of(h).as_str(), "Progman" | "WorkerW");
+        if self.st.front != h && (self.st.wins.iter().any(|w| w.hwnd == h) || desktop()) {
+            self.st.front = h;
+            self.dirty |= topic::APPS;
         }
         if self.st.active != h {
             self.screen_time();
@@ -1651,7 +1656,10 @@ impl App {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s, edge));
             let busy = liquidows_control::shown() || self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
-            if !near && !busy {
+            // Below the menu bar the pill hangs further down than that.
+            let on_pill =
+                self.st.cfg.bar.menu_bar() && !covered.contains(&m) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if self.screens.iter().any(|s| s.m.id == m && s.input == w));
+            if !near && !busy && !on_pill {
                 self.revealed = None;
             } else {
                 self.after(Tick::Look, 400);
@@ -1976,6 +1984,15 @@ impl App {
         if self.shown.menu.take().is_some() {
             self.focus = None;
             self.dirty |= topic::VIEW;
+        }
+    }
+    /// Nothing was chosen from it. A menu bar is used for a moment in the middle of something else, so whoever had the keyboard gets it back.
+    pub fn dismiss_menu(&mut self) {
+        let open = self.shown.menu.is_some();
+        self.close_menu();
+        let ours = |h: isize| self.screens.iter().any(|s| s.input == h);
+        if open && self.st.cfg.bar.menu_bar() && self.shown.panel.is_none() && !self.run.hands_off && ours(wins::foreground()) && wins::exists(self.before) {
+            wins::activate(std::mem::take(&mut self.before));
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
@@ -2307,7 +2324,7 @@ impl App {
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Tray))
+        matches!(self.panel(), Some(What::Quick(Quick::Tray) | What::Glance))
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.

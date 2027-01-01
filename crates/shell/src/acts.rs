@@ -36,7 +36,11 @@ impl App {
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
-            self.close_menu();
+            match a {
+                // Nothing else is going to take the keyboard.
+                Act::None | Act::Set(_) => self.dismiss_menu(),
+                _ => self.close_menu(),
+            }
         }
         match a {
             Act::None | Act::Slide(_) => {}
@@ -136,6 +140,7 @@ impl App {
             Act::Command(h, c) => self.command(h, c),
             Act::Minimize(h) => {
                 self.close(false);
+                wins::activate(h);
                 wins::minimize(h);
                 self.after(Tick::Windows, 200);
             }
@@ -145,6 +150,10 @@ impl App {
                 wins::resize(h, !wins::zoomed(h));
             }
             Act::CloseWindow(h) => {
+                if at.slot == Slot::Menu {
+                    // It has to be in front when it goes, or nobody takes its place. And if it asks something, that is seen.
+                    wins::activate(h);
+                }
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
                 self.st.switch.retain(|x| *x != h);

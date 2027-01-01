@@ -197,6 +197,8 @@ pub struct Ctx {
     pub apps: usize,
     /// The menus of the menu bar are put together into one.
     pub folded: bool,
+    /// The pill is out without the rest of the bar.
+    pub alone: bool,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

@@ -239,7 +239,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, folded: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, folded: false, alone: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -536,6 +536,7 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        self.ctx.alone = self.alone;
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         let side = st.cfg.bar.edge;
         if self.alone {
@@ -1038,7 +1039,7 @@ impl Overlay {
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
-            if self.lined && i != Island::Apps && !self.alone {
+            if self.lined && i != Island::Apps && !(self.alone && i == Island::Pill) {
                 // One sheet of glass: it comes down whole, with everything on it.
                 let _ = if on {
                     c.enter(away(i, 0.0, 1.0), motion.emerge(0.0).map(|s| liquidows_motion::Spring::new(s.omega, 1.0)), Duration::ZERO, motion.content_out())

@@ -48,6 +48,10 @@ fn fill(c: &Palette, v: f32) -> Color {
         c.text
     }
 }
+/// As large as it fits: in some languages these words are long.
+fn fitting(ui: &Ui, s: &str, size: f32, room: f32) -> f32 {
+    size * ((room - 1.0) / ui.p.measure(s, size, 600).max(1.0)).min(1.0)
+}
 /// How many of `n` stand for this share. As long as there is anything, at least one.
 fn lit(v: f32, n: usize) -> usize {
     let v = v.clamp(0.0, 1.0);
@@ -118,7 +122,8 @@ fn memory(ui: &mut Ui, r: Rect) {
         };
         ui.p.line(at(56.0), at(66.0), 4.0, col);
     }
-    ui.center(memory_word(v), rect(x - 50.0, y - 22.0, 100.0, 24.0), 17.0, 600, c.text);
+    let word = memory_word(v);
+    ui.center(word, rect(x - 50.0, y - 22.0, 100.0, 24.0), fitting(ui, word, 17.0, 100.0), 600, c.text);
     ui.center(&percent(v), rect(x - 48.0, y + 2.0, 96.0, 18.0), 12.5, 400, c.dim);
     let mut low = rect(r.x + 14.0, r.bottom() - 42.0, r.w - 28.0, 30.0);
     match most {
@@ -139,7 +144,8 @@ fn processor(ui: &mut Ui, r: Rect) {
     let v = ui.st.stats.cpu;
     tile(ui, r, tr("Processor"), percent(v), Island::Cpu);
     let a = r.inset(15.0, 12.0);
-    ui.text(cpu_word(v), rect(a.x, a.y, a.w, 26.0), 19.0, 600, c.text);
+    let word = cpu_word(v);
+    ui.text(word, rect(a.x, a.y, a.w, 26.0), fitting(ui, word, 19.0, a.w), 600, c.text);
     ui.text(&format!("{} {}", percent(v), tr("in use")), rect(a.x, a.y + 27.0, a.w, 17.0), 12.5, 400, c.dim);
     const N: usize = 26;
     let (on, step) = (lit(v, N), (a.w - 3.0) / (N - 1) as f32);

@@ -428,6 +428,8 @@ pub struct State {
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
     pub active: isize,
+    /// The last one in front that is in the list, or the desktop. The menu bar is about that, whatever small window has the keyboard meanwhile.
+    pub front: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
@@ -527,6 +529,7 @@ impl State {
             owner: Default::default(),
             names: Default::default(),
             active: 0,
+            front: 0,
             attention: Default::default(),
             agents: None,
             tasks: vec![],
@@ -677,7 +680,7 @@ impl State {
     }
     /// The window the menu bar is about. Without one it is about the desktop.
     pub fn front(&self) -> Option<&os::wins::Win> {
-        self.wins.iter().find(|w| w.hwnd == self.active && !w.minimized)
+        self.wins.iter().find(|w| w.hwnd == self.front && !w.minimized)
     }
     /// Who is calling right now.
     pub fn call(&self) -> Option<&Caller> {
