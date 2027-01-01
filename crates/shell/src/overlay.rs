@@ -542,8 +542,8 @@ impl Overlay {
         if self.alone {
             if let Some((_, p)) = places.iter_mut().find(|p| p.0 == Island::Pill) {
                 if st.cfg.bar.menu_bar() {
-                    // The line it hangs under otherwise is not there.
-                    p.y = layout::MARGIN;
+                    // The line it hangs under otherwise is not there, so it is as close to the edge itself.
+                    p.y = layout::BELOW;
                 }
                 if side.upright() {
                     p.y = ((self.ctx.h - p.h) / 2.0).round();
@@ -976,17 +976,17 @@ impl Overlay {
     }
     /// How deep the bar is, with the gap between it and the edge it is at. What is open or speaks in it does not count.
     pub fn bar_reach(&self, edge: Edge) -> f32 {
+        if self.lined && edge != Edge::Bottom {
+            // The control centre and its pages keep their distance from the bar by themselves. Here they are to hang right below it.
+            return layout::MENU + layout::BELOW - liquidows_control::AWAY * self.m.scale / self.scale;
+        }
         let of = |r: Rect| match edge {
             Edge::Bottom => self.ctx.h - r.y,
             Edge::Top | Edge::Setup => r.bottom(),
             Edge::Left => r.right(),
             Edge::Right => self.ctx.w - r.x,
         };
-        self.bar
-            .iter()
-            .filter(|b| b.0 != Island::Pill && edge.of(b.0) == edge.of(Island::Pill))
-            .map(|b| of(b.1.rect))
-            .fold(if self.lined && edge != Edge::Bottom { layout::MENU } else { layout::MARGIN + views::bar::PILL_H }, f32::max)
+        self.bar.iter().filter(|b| b.0 != Island::Pill && edge.of(b.0) == edge.of(Island::Pill)).map(|b| of(b.1.rect)).fold(layout::MARGIN + views::bar::PILL_H, f32::max)
     }
     /// Where an island is when nothing is open in the bar, whatever is there now.
     pub fn at_rest(&self, st: &State, i: Island) -> Option<Rect> {

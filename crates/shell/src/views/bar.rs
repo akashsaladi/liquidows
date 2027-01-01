@@ -15,7 +15,7 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// What lies on the line of the menu bar.
-pub const LINE_H: f32 = 26.0;
+pub const LINE_H: f32 = 22.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -483,7 +483,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.add(24.0, |ui, r| {
                     for (i, (_, w)) in on_bar(st).take(3).enumerate() {
                         let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
+                        let (most, step, wide) = if line { (8.8, 3.1, 1.9) } else { (10.6, 3.7, 2.3) };
+                        ui.p.ring(r.cx(), r.cy(), most - step * i as f32, wide, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
                 });
                 f.x += side;

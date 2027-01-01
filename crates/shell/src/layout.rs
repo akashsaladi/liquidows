@@ -14,13 +14,13 @@ pub const MARGIN: f32 = 8.0;
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
 /// The line of the menu bar and what lies on it.
-pub const MENU: f32 = 34.0;
+pub const MENU: f32 = 28.0;
 /// It reaches over the edges of the screen, so that only its lower edge is to be seen.
 const OVER: f32 = 24.0;
 /// The widest a pill gets that has nothing urgent to say. Its place is kept, or the menus beside it would jump with every song.
 pub const QUIET: f32 = 200.0;
-/// Between the menu bar and what hangs below it.
-const BELOW: f32 = 6.0;
+/// Between the menu bar and what hangs below it: a hair, so that the two belong together.
+pub const BELOW: f32 = 2.0;
 
 /// How much of a screen is kept free at this edge.
 pub fn strip(st: &State, edge: Edge) -> f32 {
@@ -28,14 +28,6 @@ pub fn strip(st: &State, edge: Edge) -> f32 {
         MENU
     } else {
         STRIP
-    }
-}
-/// How far the bar reaches from this edge.
-fn deep(st: &State, edge: Edge) -> f32 {
-    if st.cfg.bar.menu_bar() && matches!(edge, Edge::Top | Edge::Setup) {
-        MENU
-    } else {
-        MARGIN + bar::PILL_H
     }
 }
 
@@ -228,7 +220,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
         let y = (from.cy() - h / 2.0).clamp(MARGIN, (ctx.h - h - MARGIN).max(MARGIN));
         return rect(if edge.far() { ctx.w - inset - w } else { inset }, y, w, h);
     }
-    let inset = if edge != Edge::Bottom && st.cfg.bar.menu_bar() { MENU } else { MARGIN + bar::pill_height(st) } + gap;
+    let inset = if edge != Edge::Bottom && st.cfg.bar.menu_bar() { MENU + BELOW } else { MARGIN + bar::pill_height(st) + gap };
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -247,14 +239,20 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
     let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if edge.far() { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(deep(st, edge) - 3.0) + gap };
+    let y = if !edge.far() && st.cfg.bar.menu_bar() {
+        MENU + BELOW
+    } else if edge.far() {
+        from.y.min(bottom + 3.0) - gap - s.1
+    } else {
+        from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap
+    };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     if st.cfg.bar.menu_bar() && y < MENU {
         // It hangs from the word that was clicked, like the menus of any program.
-        return rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), MENU + 4.0, s.0, s.1.min((ctx.h - MENU - 4.0 - MARGIN).max(1.0)));
+        return rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), MENU + BELOW, s.0, s.1.min((ctx.h - MENU - BELOW - MARGIN).max(1.0)));
     }
     let line = match near(st, ctx, rect(x, y, 0.0, 0.0)) {
         Edge::Bottom => (y > ctx.h - STRIP).then_some((x, ctx.h - STRIP)),
@@ -415,7 +413,7 @@ mod tests {
                     assert_eq!(order, [Front, Disk, Memory, Cpu, Glance, Status, Ai, ShowDesktop], "the order is the one in the settings");
                 }
                 // A menu hangs from its word, and everything else is below the line too.
-                assert_eq!((at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).x, at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).y), (60.0, MENU + 4.0));
+                assert_eq!((at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).x, at(&st, ctx, 60.0, 20.0, (200.0, 300.0)).y), (60.0, MENU + BELOW));
                 assert!(at(&st, ctx, w - 5.0, 20.0, (200.0, 300.0)).right() <= w - MARGIN);
                 assert!(above(&st, ctx, of(Island::Front).unwrap(), (200.0, 100.0), 10.0).y > MENU);
                 assert!(popover(&st, ctx, of(Island::Apps).unwrap(), (640.0, 400.0)).bottom() < of(Island::Apps).unwrap().y);
