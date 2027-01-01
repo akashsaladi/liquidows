@@ -172,6 +172,16 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// The app in front and its menus, at the left end of the menu bar. This one and the next two come with the menu bar and are never in
+    /// the settings.
+    #[serde(skip)]
+    Front,
+    /// Opens everything at a glance.
+    #[serde(skip)]
+    Glance,
+    /// The line of glass that all the others lie on.
+    #[serde(skip)]
+    Strip,
 }
 
 impl Island {
@@ -190,6 +200,15 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
+    /// What the menu bar brings along.
+    pub const BUILT_IN: &'static [Island] = &[Island::Front, Island::Glance, Island::Strip];
+    pub fn built_in(self) -> bool {
+        Self::BUILT_IN.contains(&self)
+    }
+    /// In the menu bar the line under it is its glass.
+    pub fn glassless(self) -> bool {
+        !matches!(self, Island::Pill | Island::Apps | Island::Strip)
+    }
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -254,6 +273,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// In the setup, a menu bar instead of the islands at the top. Only how they are shown changes: their order and everything else stay as they are.
+    pub menu: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -295,6 +316,10 @@ impl Bar {
 }
 
 impl Bar {
+    /// There is a menu bar at the top.
+    pub fn menu_bar(&self) -> bool {
+        self.menu && self.edge == Edge::Setup
+    }
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -431,6 +456,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            menu: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -545,7 +571,7 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.order.retain(|i| !i.built_in() && seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
@@ -613,6 +639,22 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn the_menu_bar_leaves_everything_as_it_was() {
+        let was = Config::parse("[look]\ntheme = \"black\"\nblack = \"semi\"\n[bar]\nedge = \"setup\"\nhide = \"always\"\norder = [\"disk\", \"memory\", \"cpu\", \"pill\", \"apps\", \"status\", \"ai\", \"tray\", \"show-desktop\"]\n");
+        let mut c = was.clone();
+        c.bar.menu = true;
+        c.bar.order.push(Island::Front);
+        c.repair();
+        let mut kept = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(kept.bar.menu_bar());
+        kept.bar.menu = false;
+        assert_eq!(kept, was);
+        // It belongs to the setup.
+        c.bar.edge = Edge::Top;
+        assert!(!c.bar.menu_bar());
     }
 
     #[test]
