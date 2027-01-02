@@ -75,6 +75,8 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    /// The pointer calls the pill.
+    Summon,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -231,6 +233,8 @@ pub struct App {
     reached: Vec<(isize, Edge)>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<(isize, Edge)>,
+    /// The screen where it called a pill that is on its own.
+    called: Option<isize>,
     pub game: bool,
     visible: bool,
     display: bool,
@@ -379,6 +383,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            called: None,
             game: false,
             visible: true,
             display: true,
@@ -722,8 +727,14 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| !s.out(self.nearest(s)) && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| !s.out(self.nearest(s)) && !self.covered.contains(&s.m.id) && self.at_edge(s) && !self.in_the_middle_above(s)) {
                     self.revealed = Some((s.m.id, self.nearest(s)));
+                    self.look_around();
+                }
+            }
+            Tick::Summon => {
+                if let Some(id) = self.screens.iter().find(|s| self.in_the_middle_above(s) && !self.covered.contains(&s.m.id)).map(|s| s.m.id) {
+                    self.called = Some(id);
                     self.look_around();
                 }
             }
@@ -1515,8 +1526,8 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.menu_bar(), Relaxed);
+        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1622,7 +1633,7 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            for (edge, area) in s.areas(&self.st).into_iter().filter(|_| self.st.cfg.bar.hide == Hide::Covered) {
+            for (edge, area) in s.areas(&self.st).into_iter().filter(|(e, _)| self.st.cfg.bar.hide_at(*e) == Hide::Covered || self.st.cfg.bar.menu_bar() && *e == Edge::Top) {
                 if self.st.wins.iter().any(|w| !w.minimized && wins::reaches(w.hwnd, s.m.id, area)) {
                     self.reached.push((s.m.id, edge));
                 }
@@ -1658,8 +1669,10 @@ impl App {
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s, edge));
             let busy = liquidows_control::shown() || self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
             // Below the menu bar the pill hangs further down than that.
-            let on_pill =
-                self.st.cfg.bar.menu_bar() && !covered.contains(&m) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if self.screens.iter().any(|s| s.m.id == m && s.input == w));
+            let on_pill = self.st.cfg.bar.menu_bar()
+                && !self.st.cfg.bar.pill_apart
+                && !covered.contains(&m)
+                && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if self.screens.iter().any(|s| s.m.id == m && s.input == w));
             if !near && !busy && !on_pill {
                 self.revealed = None;
             } else {
@@ -1667,6 +1680,16 @@ impl App {
             }
         }
         self.covered = covered;
+        if let Some(m) = self.called {
+            // It stays as long as the pointer does, or something is open there.
+            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
+            let there = self.screens.iter().any(|s| s.m.id == m && (self.in_the_middle_above(s) || self.on_pill(s)));
+            if self.covered.contains(&m) || !self.st.cfg.bar.free_pill() || !there && !busy {
+                self.called = None;
+            } else {
+                self.after(Tick::Look, 300);
+            }
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1680,7 +1703,16 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = |e: Edge| full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&(id, e));
+            let away = |e: Edge| {
+                full || match self.st.cfg.bar.hide_at(e) {
+                    Hide::Never => false,
+                    Hide::Covered => self.reached.contains(&(id, e)),
+                    Hide::Always => true,
+                }
+            };
+            let free = self.st.cfg.bar.free_pill();
+            // What grows out of a pill that is on its own needs no bar.
+            let from_pill = free && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && crate::overlay::grows_from(&self.st, &p.what) == Some(Island::Pill));
             let edges = self.st.cfg.bar.edge.both();
             // It does not leave from under the pointer, except for something that is full screen.
             let under = edges.iter().copied().find(|e| away(*e) && !full && s.out(*e) && self.revealed.is_none() && self.near(s, *e));
@@ -1700,19 +1732,26 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
-            let used = |low: bool| panel == Some(false) && !shot && panel_low == low || panel.is_none() && menu && menu_low == low;
+            let pointed = (if free { s.shows(Island::Pill) } else { s.side == Side::Pill }) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let used = |low: bool| panel == Some(false) && !shot && !from_pill && panel_low == low || panel.is_none() && menu && menu_low == low;
             let dock = !away_down || self.revealed == Some((id, down)) || used(true);
             let side = Side::of(Scene {
                 away: away_up,
                 revealed: self.revealed == Some((id, up)),
                 used: used(false),
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: !free && (pointed || shot || self.news(full)),
             });
-            if s.side != side || up != down && s.dock != dock {
+            let pill = free && (pointed || shot || from_pill || self.news(full) || self.called == Some(id) || menu && s.shows(Island::Pill));
+            // On the wallpaper the words of a menu bar need no glass, over a window they do.
+            let clear = self.st.cfg.bar.menu_bar() && !self.st.cfg.bar.menu_glass && !self.reached.contains(&(id, Edge::Top));
+            if self.screens[n].uncover(clear) {
+                self.dirty |= topic::WALL;
+            }
+            let s = &self.screens[n];
+            if s.side != side || up != down && s.dock != dock || free && s.shows(Island::Pill) != pill {
                 let from = self.along(&self.screens[n]);
-                self.screens[n].step_aside(&self.st, self.motion, side, dock, from);
+                self.screens[n].step_aside(&self.st, self.motion, side, dock, pill, from);
                 self.dirty |= topic::CLOCK;
             }
             if pointed {
@@ -1765,7 +1804,21 @@ impl App {
         self.depth(s, self.nearest(s)).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     fn near(&self, s: &Overlay, edge: Edge) -> bool {
-        self.depth(s, edge).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        // A menu bar lies over the title bars of windows, which somebody may be after.
+        let far = if self.st.cfg.bar.menu_bar() && edge == Edge::Top { crate::layout::MENU + 12.0 } else { 80.0 };
+        self.depth(s, edge).is_some_and(|d| (d as f32) < far * s.scale)
+    }
+    /// The pointer is in the middle of the upper edge, or of the menu bar if that is there, where a pill of its own comes out.
+    pub fn in_the_middle_above(&self, s: &Overlay) -> bool {
+        let deep = if s.out(Edge::Top) { crate::layout::MENU * s.scale } else { (6.0 * s.scale).max(4.0) };
+        let x = (self.pointer().0 - s.m.x - s.m.w / 2).abs() as f32;
+        self.st.cfg.bar.free_pill() && x <= crate::layout::QUIET / 2.0 * s.scale && self.depth(s, Edge::Top).is_some_and(|d| (0.0..=deep).contains(&(d as f32)))
+    }
+    /// It is on the pill, or close to it.
+    fn on_pill(&self, s: &Overlay) -> bool {
+        let (x, y) = self.pointer();
+        let (x, y) = s.point(x - s.m.x, y - s.m.y);
+        s.shows(Island::Pill) && s.island(Island::Pill).is_some_and(|r| r.inset(-12.0, -12.0).contains(x, y))
     }
 
     fn power(&mut self) -> bool {
@@ -2655,7 +2708,12 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.menu_bar() != now.bar.menu_bar() || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size
+            || was.bar.edge != now.bar.edge
+            || was.bar.menu_bar() != now.bar.menu_bar()
+            || was.bar.free_pill() != now.bar.free_pill()
+            || was.bar.all_screens != now.bar.all_screens
+        {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2665,7 +2723,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, (c.bar.hide, c.bar.menu_hide))
         };
         if g(&was) != g(&now) {
             self.take_over();

@@ -196,6 +196,13 @@ pub struct Overlay {
     apart: bool,
     /// What is at the top is a menu bar.
     lined: bool,
+    /// The pill is on its own, and whether it is out.
+    free: bool,
+    pill: bool,
+    /// The menu bar lies on the bare wallpaper.
+    clear: bool,
+    /// The edges that space is kept at.
+    kept: Vec<Edge>,
     /// Looks at the screen for our glass, and what it was told last.
     panes: Option<Panes>,
     told: Vec<Pane>,
@@ -239,7 +246,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, folded: false, alone: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, folded: false, alone: false, clear: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -275,6 +282,10 @@ impl Overlay {
             dock: true,
             apart: st.cfg.bar.edge == Edge::Setup,
             lined: st.cfg.bar.menu_bar(),
+            free: st.cfg.bar.free_pill(),
+            pill: false,
+            clear: false,
+            kept: vec![],
             panes: None,
             told: vec![],
             flow: None,
@@ -343,6 +354,8 @@ impl Overlay {
     pub fn shows(&self, i: Island) -> bool {
         if self.apart && i == Island::Apps {
             self.dock
+        } else if self.free && i == Island::Pill {
+            self.pill
         } else {
             self.side.shows(i)
         }
@@ -355,15 +368,26 @@ impl Overlay {
             self.side == Side::Here
         }
     }
+    /// Take the glass from under the menu bar, or put it there. Says whether that is a change.
+    pub fn uncover(&mut self, clear: bool) -> bool {
+        if std::mem::replace(&mut self.clear, clear) == clear {
+            return false;
+        }
+        if let Some((_, s)) = self.bar.iter().find(|b| b.0 == Island::Strip) {
+            let _ = s.glass.wet(clear);
+        }
+        self.glaze();
+        true
+    }
     /// Whether there is nothing at all.
     fn gone(&self) -> bool {
-        self.side == Side::Gone && !(self.apart && self.dock)
+        self.side == Side::Gone && !(self.apart && self.dock) && !(self.free && self.pill)
     }
     /// Tell whoever looks at the screen where our glass is, or will be in a moment.
     fn glaze(&mut self) {
         let Some(p) = &self.panes else { return };
         let k = self.scale;
-        let bar = self.bar.iter().filter(|b| self.shows(b.0) && !(self.lined && b.0.glassless())).map(|b| &b.1);
+        let bar = self.bar.iter().filter(|b| self.shows(b.0) && !(self.lined && (b.0.glassless() || self.clear && b.0 == Island::Strip))).map(|b| &b.1);
         let all: Vec<_> = bar.chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()).filter(|s| !s.closed).map(|s| pane(s, k)).collect();
         if all != self.told {
             p.set(all.clone());
@@ -478,12 +502,13 @@ impl Overlay {
 
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
-        let edges = st.cfg.bar.edge.both();
-        if !on || self.strips.len() > edges.len() {
+        let edges: Vec<_> = st.cfg.bar.edge.both().into_iter().filter(|e| on && st.cfg.bar.hide_at(*e) == liquidows_core::config::Hide::Never).collect();
+        if edges != self.kept {
             self.strips.clear();
             self.strip_at = None;
         }
-        if !on {
+        self.kept.clone_from(&edges);
+        if edges.is_empty() {
             return;
         }
         for (n, edge) in edges.into_iter().enumerate() {
@@ -503,9 +528,7 @@ impl Overlay {
         if self.strips.is_empty() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        if liquidows_platform::taskbar::work_area(self.m.id)
-            .is_some_and(|w| st.cfg.bar.edge.both().iter().any(|e| liquidows_platform::taskbar::strip_uncovered(w, &self.m, *e, self.strip_height(st, *e))))
-        {
+        if liquidows_platform::taskbar::work_area(self.m.id).is_some_and(|w| self.kept.iter().any(|e| liquidows_platform::taskbar::strip_uncovered(w, &self.m, *e, self.strip_height(st, *e)))) {
             self.reserve(st, true);
         }
     }
@@ -532,6 +555,9 @@ impl Overlay {
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         self.apart = st.cfg.bar.edge == Edge::Setup;
         self.lined = st.cfg.bar.menu_bar();
+        self.free = st.cfg.bar.free_pill();
+        self.alone |= self.free;
+        self.ctx.clear = self.clear;
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
@@ -602,7 +628,7 @@ impl Overlay {
                     // On the menu bar the words stay where they begin, or end, when there are more of them.
                     let anchor = if line { ((r.cx() > self.ctx.w / 2.0) as u8 as f32, 0.0) } else { side.of(*i).anchor() };
                     let s = Surface::new(&cx, &self.style, size, &what, *r, anchor)?;
-                    if line && *i != Island::Strip {
+                    if line && (*i != Island::Strip || self.clear) {
                         // The line under it is its glass.
                         s.glass.wet(true)?;
                     }
@@ -953,7 +979,13 @@ impl Overlay {
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
         // The line lies under everything on it.
-        slots.sort_by_key(|s| *s == Slot::Bar(Island::Strip));
+        slots.sort_by_key(|s| match s {
+            Slot::Bar(Island::Strip) => 2,
+            // A wide pill covers what is beside it.
+            Slot::Bar(Island::Pill) if self.lined => 0,
+            Slot::Bar(_) => 1,
+            _ => 0,
+        });
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {
@@ -1034,12 +1066,13 @@ impl Overlay {
         };
         let (begin, end) = (|r: Rect| edge.along((r.x, r.y)), |r: Rect| edge.along((r.right(), r.bottom())));
         // The pill alone comes out from below itself.
-        let far = |r: Rect| if self.alone { 0.0 } else { (begin(r) - x).max(x - end(r)).max(0.0) };
+        let solo = |i: Island| self.alone && (!self.free || i == Island::Pill);
+        let far = |i: Island, r: Rect| if solo(i) { 0.0 } else { (begin(r) - x).max(x - end(r)).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
-        let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
+        let (first, last) = list.iter().map(|l| far(l.0, l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
-            if self.lined && i != Island::Apps && !(self.alone && i == Island::Pill) {
+            if self.lined && i != Island::Apps && !(solo(i) && i == Island::Pill) {
                 // One sheet of glass: it comes down whole, with everything on it.
                 let _ = if on {
                     c.enter(away(i, 0.0, 1.0), motion.emerge(0.0).map(|s| liquidows_motion::Spring::new(s.omega, 1.0)), Duration::ZERO, motion.content_out())
@@ -1048,9 +1081,9 @@ impl Overlay {
                 };
                 continue;
             }
-            let f = far(s.rect);
+            let f = far(i, s.rect);
             // Gathered under the pointer, from where they spread out.
-            let pull = if self.alone { 0.0 } else { ((x - (begin(s.rect) + end(s.rect)) / 2.0) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            let pull = if solo(i) { 0.0 } else { ((x - (begin(s.rect) + end(s.rect)) / 2.0) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {
@@ -1070,29 +1103,38 @@ impl Overlay {
     }
 
     /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
-    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, dock: bool, from: Option<f32>) {
+    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, dock: bool, pill: bool, from: Option<f32>) {
         let nothing = self.gone();
         let had = std::mem::replace(&mut self.dock, dock);
         let was = std::mem::replace(&mut self.side, side);
-        if was == side && had == dock {
+        let out = std::mem::replace(&mut self.pill, pill);
+        if was == side && had == dock && out == pill {
             return;
         }
-        if side.shows(Island::Pill) {
+        if self.free {
+            self.alone = true;
+        } else if side.shows(Island::Pill) {
             let alone = side == Side::Pill;
             self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
         // The pill alone comes out of the edge as a drop, and becomes one again.
-        let (now, before) = (side.shows(Island::Pill), was.shows(Island::Pill));
+        let (now, before) = if self.free { (pill, out) } else { (side.shows(Island::Pill), was.shows(Island::Pill)) };
         let whole = self.bar.iter().any(|b| b.0 == Island::Pill && matches!(b.1.what, What::Island(_)));
-        let alone = now && side == Side::Pill || before && was == Side::Pill;
+        let alone = self.free || now && side == Side::Pill || before && was == Side::Pill;
         let rate = motion.pour().filter(|_| now != before && alone && whole && self.panes.is_some() && !st.cfg.bar.edge.of(Island::Pill).upright());
         if now != before && rate.is_none() {
             self.dry();
         }
         let apart = self.apart;
         let time = self.carry(st, motion, from, |i| {
-            let (now, before) = if apart && i == Island::Apps { (dock, had) } else { (side.shows(i), was.shows(i)) };
+            let (now, before) = if apart && i == Island::Apps {
+                (dock, had)
+            } else if i == Island::Pill {
+                (now, before)
+            } else {
+                (side.shows(i), was.shows(i))
+            };
             Some(now).filter(|on| *on != before && !(i == Island::Pill && rate.is_some()))
         });
         if let Some(rate) = rate {

@@ -189,11 +189,26 @@ fn menu_bar(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
         out.push((i, rect(x, y, w, bar::LINE_H)));
         x += w;
     }
+    let free = st.cfg.bar.free_pill();
     let (s, hangs) = match grown.filter(|g| g.0 == Island::Pill) {
         Some(g) => (g.1, true),
         None => (bar::size(st, sh, *ctx, Island::Pill), st.pill().speaks()),
     };
-    out.push((Island::Pill, rect(((ctx.w - s.0) / 2.0).round(), if hangs { MENU + BELOW } else { y }, s.0, s.1)));
+    out.push((
+        Island::Pill,
+        rect(
+            ((ctx.w - s.0) / 2.0).round(),
+            if free {
+                BELOW
+            } else if hangs {
+                MENU + BELOW
+            } else {
+                y
+            },
+            s.0,
+            s.1,
+        ),
+    ));
     if order.contains(&Island::Apps) {
         let s = bar::size(st, sh, *ctx, Island::Apps);
         out.push((Island::Apps, rect(((ctx.w - s.0) / 2.0).round(), ctx.h - MARGIN - bar::PILL_H / 2.0 - s.1 / 2.0, s.0, s.1)));
@@ -289,7 +304,7 @@ mod tests {
     use liquidows_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = liquidows_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, folded: false, alone: false, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, folded: false, alone: false, clear: false, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -387,6 +402,7 @@ mod tests {
                 let (mut ctx, mut st) = screen(w, h);
                 st.cfg.bar.edge = Edge::Setup;
                 st.cfg.bar.menu = true;
+                st.cfg.bar.pill_apart = false;
                 st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Ai, Island::ShowDesktop];
                 let v = islands(&st, &sh, &mut ctx, grown);
                 let of = |i: Island| v.iter().find(|p| p.0 == i).map(|p| p.1);
@@ -421,10 +437,25 @@ mod tests {
         }
     }
     #[test]
+    fn a_pill_of_its_own_is_at_the_edge() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.0, 864.0);
+        (st.cfg.bar.edge, st.cfg.bar.menu) = (Edge::Setup, true);
+        for grown in [None, Some((Island::Pill, (456.0, 500.0)))] {
+            let v = islands(&st, &sh, &mut ctx, grown);
+            let pill = v.iter().find(|i| i.0 == Island::Pill).unwrap().1;
+            assert_eq!(pill.y, BELOW);
+            assert!((pill.cx() - 768.0).abs() <= 1.0 && pill.h >= bar::PILL_H);
+            // The line is there all the same, and keeps the middle free.
+            assert!(v.iter().filter(|i| !matches!(i.0, Island::Strip | Island::Apps | Island::Pill)).all(|i| i.1.right() <= 668.0 || i.1.x >= 868.0));
+        }
+    }
+    #[test]
     fn what_is_urgent_does_not_move_the_menus() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.0, 864.0);
         (st.cfg.bar.edge, st.cfg.bar.menu) = (Edge::Setup, true);
+        st.cfg.bar.pill_apart = false;
         let rest = islands(&st, &sh, &mut ctx, None);
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         let loud = islands(&st, &sh, &mut ctx, None);

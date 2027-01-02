@@ -283,6 +283,15 @@ fn rows(l: &mut List, p: Page) {
             l.choose(tr("Place on the screen"), "", &places(cfg));
             if cfg.bar.edge == Edge::Setup {
                 l.toggle(tr("Menu bar (beta)"), tr("One line of glass at the top with the menus of the app in front"), cfg.bar.menu, |c| c.bar.menu ^= true);
+                if cfg.bar.menu {
+                    l.pick(
+                        tr("Show the menu bar"),
+                        "",
+                        picks!(cfg.bar.menu_hide, bar.menu_hide; tr("On the wallpaper") => Hide::Covered, tr("Always") => Hide::Never, tr("When called") => Hide::Always),
+                    );
+                    l.toggle(tr("Glass under the menu bar"), tr("Without it the words are on the wallpaper itself"), cfg.bar.menu_glass, |c| c.bar.menu_glass ^= true);
+                    l.toggle(tr("Pill on its own"), tr("Comes out for messages and when you point at the middle of the top edge"), cfg.bar.pill_apart, |c| c.bar.pill_apart ^= true);
+                }
                 l.note(tr("Setup: the apps are a dock at the bottom, the pill is in the middle at the top, and the rest is in the corners beside it."));
             }
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -295,7 +304,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
-                tr("Hide by itself"),
+                if cfg.bar.menu_bar() { tr("Hide the dock by itself") } else { tr("Hide by itself") },
                 tr("Touch the screen edge to bring it back"),
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );

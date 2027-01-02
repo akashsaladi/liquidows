@@ -275,6 +275,12 @@ pub struct Bar {
     pub edge: Edge,
     /// In the setup, a menu bar instead of the islands at the top. Only how they are shown changes: their order and everything else stay as they are.
     pub menu: bool,
+    /// When the menu bar leaves. It may go its own way, as it takes less room than a dock.
+    pub menu_hide: Hide,
+    /// Glass under the menu bar on the wallpaper too, not only over windows.
+    pub menu_glass: bool,
+    /// The pill is no part of the menu bar: it comes out of the edge when it has something to say, or when somebody points there.
+    pub pill_apart: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -319,6 +325,18 @@ impl Bar {
     /// There is a menu bar at the top.
     pub fn menu_bar(&self) -> bool {
         self.menu && self.edge == Edge::Setup
+    }
+    /// The pill lives on its own, next to a menu bar.
+    pub fn free_pill(&self) -> bool {
+        self.menu_bar() && self.pill_apart
+    }
+    /// When what is at this edge leaves.
+    pub fn hide_at(&self, e: Edge) -> Hide {
+        if self.menu_bar() && e != Edge::Bottom {
+            self.menu_hide
+        } else {
+            self.hide
+        }
     }
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
@@ -457,6 +475,9 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             menu: false,
+            menu_hide: Hide::Covered,
+            menu_glass: false,
+            pill_apart: true,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -649,9 +670,11 @@ mod tests {
         c.bar.order.push(Island::Front);
         c.repair();
         let mut kept = Config::parse(&toml::to_string_pretty(&c).unwrap());
-        assert!(kept.bar.menu_bar());
+        assert!(kept.bar.menu_bar() && kept.bar.free_pill());
+        assert_eq!((kept.bar.hide_at(Edge::Top), kept.bar.hide_at(Edge::Bottom)), (Hide::Covered, Hide::Always));
         kept.bar.menu = false;
         assert_eq!(kept, was);
+        assert!(!kept.bar.free_pill() && kept.bar.hide_at(Edge::Top) == Hide::Always);
         // It belongs to the setup.
         c.bar.edge = Edge::Top;
         assert!(!c.bar.menu_bar());

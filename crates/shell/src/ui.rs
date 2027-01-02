@@ -199,6 +199,8 @@ pub struct Ctx {
     pub folded: bool,
     /// The pill is out without the rest of the bar.
     pub alone: bool,
+    /// The menu bar lies on the bare wallpaper.
+    pub clear: bool,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

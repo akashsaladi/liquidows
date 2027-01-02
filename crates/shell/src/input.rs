@@ -90,7 +90,7 @@ impl App {
             return;
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.
-        if !self.at_edge(&self.screens[n]) {
+        if !self.at_edge(&self.screens[n]) || self.in_the_middle_above(&self.screens[n]) {
             return;
         }
         let along = self.st.cfg.bar.edge.along(self.screens[n].desktop_point(self.last.0, self.last.1));
@@ -99,6 +99,13 @@ impl App {
             self.screens[n].touched(near, self.motion, along);
         }
         self.after(Tick::Reveal, 30);
+    }
+    /// The pointer is where the pill lives that has no bar around it. It comes unless somebody is only passing by.
+    fn ask_for_pill(&mut self, n: usize) {
+        let s = &self.screens[n];
+        if !s.shows(Island::Pill) && self.in_the_middle_above(s) && !self.covered.contains(&s.m.id) {
+            self.after(Tick::Summon, 90);
+        }
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
@@ -112,6 +119,7 @@ impl App {
             return self.haul();
         }
         self.at_the_edge(n);
+        self.ask_for_pill(n);
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let along = self.st.cfg.bar.edge.along((x, y));
         match &self.grab {
@@ -1273,6 +1281,7 @@ impl App {
             Some((sx, sy)) => {
                 self.last = (sx, sy);
                 self.at_the_edge(n);
+                self.ask_for_pill(n);
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {

@@ -385,7 +385,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, folded: false, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, folded: false, alone: false, clear: false, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -526,7 +526,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, folded: false, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, folded: false, alone: false, clear: st.cfg.bar.menu_bar() && !st.cfg.bar.menu_glass, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None if st.cfg.bar.edge.upright() => (130.0, 1080.0),
         None if st.cfg.bar.edge == Edge::Setup => (1920.0, 1080.0),
@@ -549,7 +549,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     let (x, y) = if st.cfg.bar.edge.far() { (w - ctx.w, h - ctx.h) } else { (0.0, 0.0) };
                     let r = if st.cfg.bar.edge.upright() { r.offset(x, 0.0) } else { r.offset(0.0, y) };
                     let what = What::Island(i);
-                    if !(st.cfg.bar.menu_bar() && i.glassless()) {
+                    if !(st.cfg.bar.menu_bar() && (i.glassless() || ctx.clear && i == Island::Strip)) {
                         glass(p, st, r, views::radius(&what, r), views::plain(st, &what));
                     }
                     view(p, st, ctx, &what, r);

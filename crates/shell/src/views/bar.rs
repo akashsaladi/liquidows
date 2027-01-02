@@ -105,7 +105,7 @@ fn upright(st: &State, i: Island) -> bool {
 }
 /// It lies on the line of the menu bar, without glass of its own, except for the pill.
 pub fn on_line(st: &State, ctx: Ctx, i: Island) -> bool {
-    st.cfg.bar.menu_bar() && i != Island::Apps && !(i == Island::Pill && (ctx.alone || st.pill().speaks()))
+    st.cfg.bar.menu_bar() && i != Island::Apps && !(i == Island::Pill && (ctx.alone || st.cfg.bar.free_pill() || st.pill().speaks()))
 }
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let up = upright(st, i);
@@ -342,7 +342,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     let line = on_line(st, ctx, i);
     match i {
-        Island::Strip => return,
+        Island::Strip => {
+            if let Some(ui) = f.ui.as_mut().filter(|_| ctx.clear) {
+                shade(ui);
+            }
+            return;
+        }
         Island::Front => return front(f, st, ctx),
         Island::Glance => return f.add(32.0, |ui, r| dome(ui, r.center(16.0, 16.0))),
         Island::Pill if line => return at_ease(f, st),
@@ -553,6 +558,23 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     f.gap(if line { 10.0 } else { 14.0 });
+}
+
+/// How light the upper edge of the wallpaper is, 0–1.
+fn light_above(st: &State) -> f32 {
+    let Some(b) = &st.wallpaper else { return 0.5 };
+    let n = (b.w * (b.h / 24).max(1)) as usize;
+    let sum: u32 = b.bgra.as_chunks::<4>().0.iter().take(n).map(|p| (p[0] as u32 * 11 + p[1] as u32 * 59 + p[2] as u32 * 30) / 100).sum();
+    sum as f32 / (n.max(1) * 255) as f32
+}
+/// On the bare wallpaper the words have nothing under them but a breath of shade, as much as they need to be read there.
+fn shade(ui: &mut Ui) {
+    let light = light_above(ui.st);
+    let dark = ui.c.text.luminance() > 0.5;
+    let (col, k) = if dark { (Color::BLACK, light) } else { (Color::WHITE, 1.0 - light) };
+    let a = ui.p.area();
+    let most = 0.08 + 0.5 * k;
+    ui.p.fill_gradient(a, 0.0, &[(0.0, col.alpha(most)), (0.6, col.alpha(most * 0.9)), (0.85, col.alpha(most * 0.5)), (1.0, col.alpha(0.0))], false);
 }
 
 /// The mark, the program in front and its menus.
@@ -1100,9 +1122,10 @@ mod tests {
         let look = liquidows_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         (st.cfg.bar.edge, st.cfg.bar.menu) = (liquidows_core::config::Edge::Setup, true);
+        st.cfg.bar.pill_apart = false;
         st.cfg.general.name = "Somebody with quite a long name indeed".into();
         let sh = liquidows_compose::Gfx::fonts().unwrap();
-        let ctx = Ctx { apps: 0, folded: false, alone: false, monitor: 0, w: 1536.0, h: 864.0 };
+        let ctx = Ctx { apps: 0, folded: false, alone: false, clear: false, monitor: 0, w: 1536.0, h: 864.0 };
         let wide = |st: &State| size(st, &sh, ctx, Island::Pill);
         assert!(wide(&st).0 <= crate::layout::QUIET && wide(&st).1 == LINE_H);
         st.own = vec![liquidows_core::store::OwnEvent { title: "A meeting whose name does not end at all".into(), start: st.now + 1500 }];
