@@ -8,10 +8,12 @@ bottom, the pill sits in the middle at the top, and the rest goes to the corners
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
 
-**The menu bar (beta)** is another way to show the Setup: *Settings → Bar → Menu bar (beta)*. The islands at the top lie on one line of glass from
-side to side, in the order they have otherwise. At its left end are the mark, the name of the app in front and the menus *File*, *Edit*, *View* and
+**The menu bar (beta)** is another way to show the Setup: *Settings → Bar → Menu bar (beta)*. The islands at the top lie on one line from
+side to side, in the order they have otherwise. It is on the wallpaper itself and stays as long as no window reaches it. Over a window it comes when you touch
+the top edge, with glass under it. *Show the menu bar* and *Glass under the menu bar* change that. At its left end are the mark, the name of the app in front and the menus *File*, *Edit*, *View* and
 *Window* for it. They press the keys written beside each line, so they do what the app does on these keys, which in a few apps is something else or nothing. In a terminal
-only what is safe there is offered, and apps that run as administrator take no commands from others. What the pill has to say hangs below the line. The
+only what is safe there is offered, and apps that run as administrator take no commands from others. The pill is no part of it: it comes out of the
+edge when it has something to say, or when you point at the middle of the top edge, and goes back afterwards. Without *Pill on its own* it is on the line. The
 small dome opens *At a glance*: programs in the background, memory, processor, disk and network on one sheet, and a click on a part opens it. To go back, click
 the mark and then *Back to the old bar*. The order of the islands, the theme and all else are as they were.
 

@@ -1107,6 +1107,7 @@ impl Overlay {
     }
 
     /// Step aside, or come back. `pill`: one that is on its own is out, and `grows` into a panel at once. `from`: where along the bar the pointer is, if it is on this screen.
+    #[allow(clippy::too_many_arguments)]
     pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, dock: bool, pill: bool, grows: bool, from: Option<f32>) {
         let nothing = self.gone();
         let had = std::mem::replace(&mut self.dock, dock);

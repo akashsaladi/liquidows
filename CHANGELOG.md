@@ -12,7 +12,8 @@ What is under a version here becomes the text of its release, and what the progr
 - Notifications that arrive together are shown one after the other. What comes while somebody is calling, the home panel is open or the screen is locked waits for its turn.
 - Programs in the background can be quit from the Control Center: click *In the background* and then the ✕ beside one. It is asked first, so it can save its work or put a question, and only ended if it does not listen.
 - `liquidows --restore` also makes Windows show its banners again.
-- Beta: a menu bar for the Setup. The islands at the top become one line of glass from side to side, with the name of the app in front and menus for it: *File*, *Edit*, *View* and *Window*. It is under *Settings → Bar → Menu bar (beta)*. The order of the islands, the theme and everything else stay as they are, and come back when it is switched off.
+- Beta: a menu bar for the Setup. The islands at the top become one line from side to side on the wallpaper itself, with the name of the app in front and menus for it: *File*, *Edit*, *View* and *Window*. It is under *Settings → Bar → Menu bar (beta)*. The order of the islands, the theme and everything else stay as they are, and come back when it is switched off.
+- Beta: with the menu bar the pill is on its own, like an island. It comes out of the top edge for messages and when you point at the middle of it, and goes back afterwards. When the menu bar is shown, whether there is glass under it and whether the pill is a part of it can be chosen.
 - Beta: *At a glance* in the menu bar opens one sheet with the programs in the background, memory, processor, disk and network. A click on a part opens it.
 
 ### Better
