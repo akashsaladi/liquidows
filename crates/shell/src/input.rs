@@ -90,7 +90,7 @@ impl App {
             return;
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.
-        if !self.at_edge(&self.screens[n]) || self.in_the_middle_above(&self.screens[n]) {
+        if !self.at_edge(&self.screens[n]) || self.in_the_middle_above(&self.screens[n]) || self.on_pill(&self.screens[n]) {
             return;
         }
         let along = self.st.cfg.bar.edge.along(self.screens[n].desktop_point(self.last.0, self.last.1));

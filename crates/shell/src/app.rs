@@ -727,7 +727,7 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| !s.out(self.nearest(s)) && !self.covered.contains(&s.m.id) && self.at_edge(s) && !self.in_the_middle_above(s)) {
+                if let Some(s) = self.screens.iter().find(|s| !s.out(self.nearest(s)) && !self.covered.contains(&s.m.id) && self.at_edge(s) && !self.in_the_middle_above(s) && !self.on_pill(s)) {
                     self.revealed = Some((s.m.id, self.nearest(s)));
                     self.look_around();
                 }
@@ -1473,9 +1473,10 @@ impl App {
             }
         }
         self.hush();
-        self.make_room();
         self.wallpaper();
         self.look_around();
+        // Only now it is known where the pill is out.
+        self.make_room();
     }
 
     /// Something other than the keys has changed the volume, and Windows is about to say so.
@@ -1682,7 +1683,7 @@ impl App {
         self.covered = covered;
         if let Some(m) = self.called {
             // It stays as long as the pointer does, or something is open there.
-            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
+            let busy = !matches!(self.grab, crate::input::Grab::None);
             let there = self.screens.iter().any(|s| s.m.id == m && (self.in_the_middle_above(s) || self.on_pill(s)));
             if self.covered.contains(&m) || !self.st.cfg.bar.free_pill() || !there && !busy {
                 self.called = None;
@@ -1725,6 +1726,8 @@ impl App {
             }
             let s = &self.screens[n];
             let lower = |p: &Option<Panel>| up != down && p.as_ref().is_some_and(|p| crate::layout::near(&self.st, s.ctx, p.from) == down);
+            // The menu of a pill that is out without the bar does not need that either.
+            let own_menu = free && s.side != Side::Here && s.shows(Island::Pill);
             let (panel_low, menu_low) = (lower(&self.shown.panel), lower(&self.shown.menu));
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || in_the_corner(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
@@ -1733,7 +1736,7 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = (if free { s.shows(Island::Pill) } else { s.side == Side::Pill }) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
-            let used = |low: bool| panel == Some(false) && !shot && !from_pill && panel_low == low || panel.is_none() && menu && menu_low == low;
+            let used = |low: bool| panel == Some(false) && !shot && !from_pill && panel_low == low || panel.is_none() && menu && menu_low == low && (low || !own_menu);
             let dock = !away_down || self.revealed == Some((id, down)) || used(true);
             let side = Side::of(Scene {
                 away: away_up,
@@ -1751,7 +1754,7 @@ impl App {
             let s = &self.screens[n];
             if s.side != side || up != down && s.dock != dock || free && s.shows(Island::Pill) != pill {
                 let from = self.along(&self.screens[n]);
-                self.screens[n].step_aside(&self.st, self.motion, side, dock, pill, from);
+                self.screens[n].step_aside(&self.st, self.motion, side, dock, pill, from_pill, from);
                 self.dirty |= topic::CLOCK;
             }
             if pointed {
@@ -1815,10 +1818,10 @@ impl App {
         self.st.cfg.bar.free_pill() && x <= crate::layout::QUIET / 2.0 * s.scale && self.depth(s, Edge::Top).is_some_and(|d| (0.0..=deep).contains(&(d as f32)))
     }
     /// It is on the pill, or close to it.
-    fn on_pill(&self, s: &Overlay) -> bool {
+    pub fn on_pill(&self, s: &Overlay) -> bool {
         let (x, y) = self.pointer();
         let (x, y) = s.point(x - s.m.x, y - s.m.y);
-        s.shows(Island::Pill) && s.island(Island::Pill).is_some_and(|r| r.inset(-12.0, -12.0).contains(x, y))
+        self.st.cfg.bar.free_pill() && s.shows(Island::Pill) && s.island(Island::Pill).is_some_and(|r| r.inset(-12.0, -12.0).contains(x, y))
     }
 
     fn power(&mut self) -> bool {

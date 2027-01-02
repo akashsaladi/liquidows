@@ -236,6 +236,8 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
         return rect(if edge.far() { ctx.w - inset - w } else { inset }, y, w, h);
     }
     let inset = if edge != Edge::Bottom && st.cfg.bar.menu_bar() { MENU + BELOW } else { MARGIN + bar::pill_height(st) + gap };
+    // A pill of its own reaches further down than the line.
+    let inset = if edge != Edge::Bottom && st.cfg.bar.free_pill() { inset.max(from.bottom() + BELOW) } else { inset };
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));

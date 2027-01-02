@@ -588,6 +588,10 @@ impl Overlay {
             }
         }
         let edge = side.anchor();
+        if grown.is_some_and(|g| g.0 == Island::Pill) && self.flow.as_ref().is_some_and(|f| !f.back) {
+            // What opens now is no drop any more.
+            self.dry();
+        }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
@@ -1102,8 +1106,8 @@ impl Overlay {
         longest + motion.popover()
     }
 
-    /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
-    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, dock: bool, pill: bool, from: Option<f32>) {
+    /// Step aside, or come back. `pill`: one that is on its own is out, and `grows` into a panel at once. `from`: where along the bar the pointer is, if it is on this screen.
+    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, dock: bool, pill: bool, grows: bool, from: Option<f32>) {
         let nothing = self.gone();
         let had = std::mem::replace(&mut self.dock, dock);
         let was = std::mem::replace(&mut self.side, side);
@@ -1122,7 +1126,7 @@ impl Overlay {
         let (now, before) = if self.free { (pill, out) } else { (side.shows(Island::Pill), was.shows(Island::Pill)) };
         let whole = self.bar.iter().any(|b| b.0 == Island::Pill && matches!(b.1.what, What::Island(_)));
         let alone = self.free || now && side == Side::Pill || before && was == Side::Pill;
-        let rate = motion.pour().filter(|_| now != before && alone && whole && self.panes.is_some() && !st.cfg.bar.edge.of(Island::Pill).upright());
+        let rate = motion.pour().filter(|_| now != before && alone && whole && !grows && self.panes.is_some() && !st.cfg.bar.edge.of(Island::Pill).upright());
         if now != before && rate.is_none() {
             self.dry();
         }
@@ -1144,7 +1148,7 @@ impl Overlay {
         }
         if self.gone() {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
-            self.hide_at = Some(Instant::now() + if rate.is_some() { FLOW + FLOW } else { time + Duration::from_millis(60) });
+            self.hide_at = Some(Instant::now() + if rate.is_some() || self.flow.is_some() { FLOW + FLOW } else { time + Duration::from_millis(60) });
             if !self.kept_off {
                 win::raise(self.input);
             }
